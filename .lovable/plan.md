@@ -202,7 +202,7 @@ interface MemoryStoreAdapter {
   putNewLineage(record: MemoryRecord): Promise<MemoryRecord>;
   commitRevision(tx: RevisionTransaction): Promise<MemoryRecord>;   // atomic
   setStatus(tx: StatusTransaction): Promise<MemoryRecord>;          // atomic
-  purge(target: { id: MemoryId } | { lineageId: LineageId }): Promise<void>;
+  purgeLineage(lineageId: LineageId): Promise<void>;
 
   get(id: MemoryId): Promise<MemoryRecord | null>;
   lineage(lineageId: LineageId): Promise<MemoryRecord[]>;
@@ -218,13 +218,13 @@ interface MemoryStoreAdapter {
 }
 ```
 
-The **service layer** (`memory-service.ts`) exposes the consumer-facing API — `createUserMemory`, `proposeCandidate`, `updateMemory`, `approveCandidate`, `rejectCandidate`, `forget`, `restore`, `purge`, `search`, `recall`, `exportArchive`, `importArchive` — and is the only place origin-to-status policy exists.
+The **service layer** (`memory-service.ts`) exposes the consumer-facing API — `createUserMemory`, `proposeCandidate`, `updateMemory`, `approveCandidate`, `rejectCandidate`, `forget`, `restore`, `purgeLineage`, `search`, `recall`, `exportArchive`, `importArchive` — and is the only place origin-to-status policy exists. `recall()` and `search()` perform no writes.
 
 Seams for later phases, declared but unimplemented: `recall()` already returns scores and explanations so a semantic ranker can replace the lexical one behind the same signature; `visibility` and the archive format are the hooks for sync; `MemoryOrigin.runtime` is what model and MCP adapters will populate.
 
 ## Deterministic recall
 
-Given the same store contents, query, and ranking implementation, results and explanations are byte-identical:
+Recall is a read-only operation and produces no writes of any kind. Given the same store contents, query, and ranking implementation, results and explanations are identical:
 
 - Candidate records are collected from IndexedDB and then **sorted explicitly** — never returned in iteration order.
 - Scoring is pure and integer-stable: normalized token matching over title, content, and tags with fixed field weights, a bounded recency term derived from stored timestamps, and `sourceConfidence`. No `Date.now()` inside scoring — the query carries an evaluation timestamp.
@@ -260,7 +260,8 @@ src/lib/memory/
   types.ts                 # records, scope, status, origin, provenance, archive, query
   invariants.ts            # pure lineage/status/authority predicates
   validation.ts            # zod schemas for records, inputs, archives
-  errors.ts                # MemoryConflictError, ImportValidationError, transition errors
+  transitions.ts           # status state machine + permitted-edge checks
+  errors.ts                # MemoryConflictError, MemoryTransitionError, ImportValidationError
   transactions.ts          # RevisionTransaction / StatusTransaction builders
   ranking.ts               # deterministic lexical scoring + explanations
   adapter.ts               # MemoryStoreAdapter interface
