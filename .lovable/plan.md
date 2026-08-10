@@ -1,6 +1,18 @@
 # Phase 1 — Trustworthy local memory core
 
-Provider-neutral, local-first. No cloud sync, embeddings, automatic extraction, or MCP server in this phase — only interfaces that leave room for them.
+Provider-neutral, local-first. No cloud sync, auth, embeddings, automatic extraction, model integrations, MCP, or server-side persistence in this phase — only interfaces that leave room for them.
+
+Build order is strict: domain types, validation, invariants, adapter contract, IndexedDB adapter, archive handling, lexical recall, and tests come first. The inspector is built against that finished contract.
+
+## Layering and where authority lives
+
+```text
+UI  ->  memory service (domain policy)  ->  adapter contract  ->  IndexedDB adapter
+```
+
+- The **service layer** owns all trust and authority policy: user-originated memories become `active`, model-originated memories become `pending`, approvals resolve conflicts, forget/purge semantics are applied.
+- The **adapter** persists valid state transitions and enforces structural integrity. It never inspects origin to decide status. Given an invalid transition it raises a domain error rather than repairing it.
+- The UI calls the service only. No component knows IndexedDB exists.
 
 ## Memory record schema
 
@@ -18,49 +30,72 @@ type MemoryScope =
   | { kind: "conversation"; conversationId: string };
 
 type MemoryStatus =
-  | "pending"      // candidate proposed automatically; not authoritative
+  | "pending"      // candidate; never authoritative, never recalled
   | "active"       // authoritative
-  | "superseded"   // replaced by a newer record in the same lineage
-  | "rejected"     // candidate declined by the user
-  | "deleted";     // soft-deleted, retained for undo/audit
+  | "superseded"   // replaced by a newer revision in the same lineage
+  | "rejected"     // candidate declined
+  | "forgotten";   // soft-deleted: excluded from recall, retained for undo/audit
 
 type MemoryOrigin =
-  | { kind: "user" }                                        // committed immediately
+  | { kind: "user" }
   | { kind: "model"; modelId: string; runtime: "local" | "cloud" | "unknown" }
   | { kind: "import"; fileName: string }
   | { kind: "system" };
 
 type MemoryVisibility = "local-only" | "syncable" | "externally-shareable";
+```
 
-interface MemoryProvenance {
+### Provenance is per-revision and append-only
+
+```ts
+interface ProvenanceEntry {
   origin: MemoryOrigin;
-  capturedAt: string;          // ISO
-  sourceExcerpt?: string;      // the text the memory came from
+  recordedAt: string;          // ISO
+  action: "captured" | "edited" | "approved" | "rejected" | "imported";
+  sourceExcerpt?: string;      // verbatim text this memory came from
   sourceRef?: string;          // conversation/message/file pointer
-  approvedBy?: "user";
-  approvedAt?: string;
+  note?: string;
 }
 
+interface MemoryProvenance {
+  originating: ProvenanceEntry;   // the ORIGINAL source; copied forward, never rewritten
+  revisionEvent: ProvenanceEntry; // what produced THIS revision (e.g. a user edit)
+}
+```
+
+Editing a memory produces a new revision whose `revisionEvent` describes the edit, while `originating` is carried forward unchanged from the first revision in the lineage. The inspector renders "what it says" and "where it came from" as separate, non-competing regions, and the full chain of `revisionEvent`s is visible as lineage history.
+
+### Confidence is split, not overloaded
+
+Two separate, precisely-defined values:
+
+- `sourceConfidence: number (0..1)` — **stored**. How much the recorded claim is trusted given its source. A user-entered memory is *authoritative* (it is `active`) but that does not make it machine-certain; user entries default to a high-but-not-1.0 value and the user may set it explicitly. Model-proposed candidates carry the proposing model's stated confidence, or a conservative default.
+- `retrievalScore: number` — **computed at recall time, never stored on the record**. How well the record matched a given query. It lives on `RecalledMemory`, alongside the explanation.
+
+Model confidence is not a third stored field in Phase 1; it enters as the `sourceConfidence` of a model-originated candidate and is attributable through `provenance.originating.origin`. Authority is carried by `status`, never by either number.
+
+```ts
 interface MemoryRecord {
   id: MemoryId;
   lineageId: LineageId;
   revision: number;            // 1-based within the lineage
-  supersedesId?: MemoryId;     // previous record in the lineage
-  supersededById?: MemoryId;   // set when this record is replaced
+  supersedesId?: MemoryId;
+  supersededById?: MemoryId;
 
-  title: string;               // short, human-scannable
-  content: string;             // the memory body
+  title: string;
+  content: string;
   type: MemoryType;
   scope: MemoryScope;
   tags: string[];
 
   status: MemoryStatus;
-  confidence: number;          // 0..1
-  visibility: MemoryVisibility; // defaults to "local-only"
+  sourceConfidence: number;
+  visibility: MemoryVisibility;   // defaults to "local-only"
 
   provenance: MemoryProvenance;
   createdAt: string;
   updatedAt: string;
+  forgottenAt?: string;
   lastRecalledAt?: string;
   recallCount: number;
 
@@ -68,18 +103,52 @@ interface MemoryRecord {
 }
 ```
 
-Invariants enforced in the domain layer, not the UI:
+## Invariants
 
-- At most one `active` record per `lineageId`.
-- An update never mutates in place: it writes a new revision, links `supersedesId`/`supersededById`, and flips the previous record to `superseded`.
-- `status: "pending"` records are excluded from authoritative recall results and are visually separated in the inspector.
-- User-created memories are created directly as `active`; model-originated ones are created as `pending`.
-- `visibility` defaults to `local-only`; changing it is an explicit, per-record user action.
-- Delete is a soft delete (`deleted`) with a purge action for permanent removal.
+Enforced in `invariants.ts` (pure predicates) and applied by the service and adapter transactions:
+
+1. At most one `active` record per `lineageId`, at every observable point in time.
+2. `revision` values within a lineage are contiguous starting at 1, with no duplicates.
+3. `supersedesId`/`supersededById` are symmetric and reference records in the same lineage.
+4. Only `pending` records may transition to `active` (approval) or `rejected`.
+5. `forgotten` and `pending` records never appear in recall results.
+6. `originating` provenance is immutable across a lineage.
+7. `visibility` defaults to `local-only`; widening it is an explicit per-record user action.
+
+## Forget vs purge
+
+Explicit and distinct at the consumer level:
+
+- **Forget** — sets `status: "forgotten"` and `forgottenAt`. The memory **immediately stops participating in recall** and stops being authoritative; if it was the lineage's active record, the lineage has no active record afterward. It remains visible in the inspector under an explicit "forgotten" filter for undo and audit. `restore()` returns it to `active` only if the lineage still has no active record; otherwise it raises a conflict.
+- **Purge** — permanent physical removal of a record, or of an entire lineage. Irreversible, confirmed in the UI, and never implied by forget.
+
+Both are covered by dedicated tests asserting recall exclusion is immediate.
+
+## Atomic lineage transactions
+
+Update, approve, forget, restore, and purge each run as a **single transaction** in the adapter over all affected records. An update writes the new revision, flips the previous active record to `superseded`, sets both lineage links, and validates the one-active invariant inside the same transaction. A failure anywhere rolls the whole thing back. There is no observable state with zero or two active revisions caused by a partial write, and reads never see a half-applied lineage.
+
+## Approval conflict policy
+
+Approving a `pending` candidate whose lineage already has an `active` record is never resolved silently.
+
+```ts
+type ApprovalIntent =
+  | { mode: "supersede" }               // intentionally replace the current active record
+  | { mode: "strict" };                 // default
+
+// strict mode with an existing active record throws:
+class MemoryConflictError extends Error {
+  code: "LINEAGE_ALREADY_ACTIVE";
+  lineageId: LineageId;
+  activeId: MemoryId;
+  candidateId: MemoryId;
+}
+```
+
+Default is `strict`: approval fails with a domain-level conflict the UI surfaces as a side-by-side comparison requiring the user to choose supersede or reject. `supersede` mode performs the replacement as one atomic lineage transaction. Two authoritative memories are unreachable by construction.
 
 ## Adapter contract
-
-Consumers depend only on this interface, never on the storage implementation.
 
 ```ts
 interface MemoryQuery {
@@ -91,7 +160,7 @@ interface MemoryQuery {
   statuses?: MemoryStatus[];
   tags?: string[];
   visibility?: MemoryVisibility[];
-  minConfidence?: number;
+  minSourceConfidence?: number;
   limit?: number;
   cursor?: string;
 }
@@ -99,102 +168,148 @@ interface MemoryQuery {
 interface RecallExplanation {
   matchedOn: Array<"title" | "content" | "tag" | "type" | "scope">;
   matchedTerms: string[];
-  score: number;
-  reason: string;          // plain-language "why this was recalled"
+  fieldWeights: Record<string, number>;
+  reason: string;                 // plain-language "why this was recalled"
 }
 
 interface RecalledMemory {
   record: MemoryRecord;
+  retrievalScore: number;
   explanation: RecallExplanation;
 }
 
 interface MemoryStoreAdapter {
   init(): Promise<void>;
 
-  create(input: CreateMemoryInput): Promise<MemoryRecord>;      // user => active, model => pending
-  update(id: MemoryId, patch: UpdateMemoryPatch): Promise<MemoryRecord>; // new revision
-  approve(id: MemoryId): Promise<MemoryRecord>;                 // pending -> active
-  reject(id: MemoryId, reason?: string): Promise<MemoryRecord>;
-  softDelete(id: MemoryId): Promise<MemoryRecord>;
-  restore(id: MemoryId): Promise<MemoryRecord>;
-  purge(id: MemoryId): Promise<void>;
+  // structural persistence only — no origin-based policy
+  putNewLineage(record: MemoryRecord): Promise<MemoryRecord>;
+  commitRevision(tx: RevisionTransaction): Promise<MemoryRecord>;   // atomic
+  setStatus(tx: StatusTransaction): Promise<MemoryRecord>;          // atomic
+  purge(target: { id: MemoryId } | { lineageId: LineageId }): Promise<void>;
 
   get(id: MemoryId): Promise<MemoryRecord | null>;
   lineage(lineageId: LineageId): Promise<MemoryRecord[]>;
   list(query: MemoryQuery): Promise<{ items: MemoryRecord[]; nextCursor?: string }>;
-  recall(query: MemoryQuery): Promise<RecalledMemory[]>;        // scored + explained
+  recall(query: MemoryQuery): Promise<RecalledMemory[]>;
 
   exportAll(): Promise<MemoryArchive>;
-  importArchive(archive: MemoryArchive, mode: "merge" | "replace"): Promise<ImportResult>;
+  replaceAll(records: MemoryRecord[]): Promise<void>;   // atomic swap
+  mergeAll(records: MemoryRecord[]): Promise<ImportResult>;
 
   subscribe(listener: () => void): () => void;
   stats(): Promise<MemoryStats>;
 }
 ```
 
-`MemoryArchive` is `{ schemaVersion, exportedAt, records }` — a plain JSON document the user can save, read, and re-import. Import in `merge` mode is idempotent by `id`, and reconciles lineages so re-importing never produces two active records in one lineage.
+The **service layer** (`memory-service.ts`) exposes the consumer-facing API — `createUserMemory`, `proposeCandidate`, `updateMemory`, `approveCandidate`, `rejectCandidate`, `forget`, `restore`, `purge`, `search`, `recall`, `exportArchive`, `importArchive` — and is the only place origin-to-status policy exists.
 
-Deliberate seams for later phases (declared, not implemented):
+Seams for later phases, declared but unimplemented: `recall()` already returns scores and explanations so a semantic ranker can replace the lexical one behind the same signature; `visibility` and the archive format are the hooks for sync; `MemoryOrigin.runtime` is what model and MCP adapters will populate.
 
-- `recall()` already returns scores and explanations, so an embedding-backed ranker can replace the lexical one behind the same signature.
-- `visibility` and `MemoryArchive` are the hooks cloud sync will use.
-- `MemoryOrigin` with `runtime: "local" | "cloud"` is what model adapters and an MCP adapter will populate; nothing in Phase 1 depends on those runtimes existing.
+## Deterministic recall
 
-## Local persistence approach
+Given the same store contents, query, and ranking implementation, results and explanations are byte-identical:
 
-- Source of truth is the browser's local storage layer via IndexedDB, accessed only inside the adapter implementation. No data leaves the device in Phase 1 — no server functions, no network calls, no backend.
-- Records are stored in a single object store keyed by `id`, with secondary indexes on `lineageId`, `status`, `scope.kind`, `type`, and `updatedAt`.
-- Writes go through a small transactional helper so create/update/supersede happen atomically and the one-active-per-lineage invariant cannot break on a partial write.
-- Search in Phase 1 is lexical: normalized token matching over title, content, and tags, weighted by field, recency, and confidence. The explanation object is produced by the same pass that computes the score, so "why this was recalled" is real, not reconstructed.
-- The store is hydrated on the client only; SSR renders an empty, non-mismatching shell and the inspector populates after hydration.
-- Schema evolution is handled by `schemaVersion` plus a forward-migration step at `init()` and at import time.
+- Candidate records are collected from IndexedDB and then **sorted explicitly** — never returned in iteration order.
+- Scoring is pure and integer-stable: normalized token matching over title, content, and tags with fixed field weights, a bounded recency term derived from stored timestamps, and `sourceConfidence`. No `Date.now()` inside scoring — the query carries an evaluation timestamp.
+- Tie-breaking is a fixed cascade: `retrievalScore` desc, then `updatedAt` desc, then `createdAt` desc, then `lineageId` lexicographic, then `id` lexicographic. Total and stable.
+- Explanations are produced by the same pass that computes the score.
+
+## Archive integrity and import safety
+
+```ts
+interface MemoryArchive {
+  schemaVersion: number;
+  exportedAt: string;
+  records: MemoryRecord[];
+}
+```
+
+Import is a strict pipeline that touches nothing live until it fully succeeds:
+
+1. **Parse and validate shape** — zod schema over the archive and every record.
+2. **Validate schema version** — accept known versions, migrate forward in memory, reject unknown/newer.
+3. **Validate identity** — well-formed unique IDs, no duplicate `id`, records grouped by `lineageId`.
+4. **Validate lineage** — contiguous revisions from 1, symmetric supersede links, no cycles, no dangling references.
+5. **Validate status** — at most one `active` per lineage; statuses consistent with links.
+6. **Reconcile** — merge mode is idempotent by `id` and resolves incoming lineages against existing ones without ever producing two active records; replace mode builds the complete target set.
+7. **Commit** — a single atomic write. For replace, the existing store is swapped out only after the incoming set has completely validated and migrated; validation failure leaves the live store byte-identical.
+
+Any failure returns a structured `ImportValidationError` listing every problem found, and mutates nothing. The UI shows a pre-commit diff summary (added / updated / skipped / conflicting).
 
 ## File and module structure
 
 ```text
 src/lib/memory/
-  types.ts               # record, scope, status, origin, archive, query types
-  invariants.ts          # lineage/supersede/status rules, pure functions
-  validation.ts          # zod schemas for records, inputs, archives
-  ranking.ts             # lexical scoring + RecallExplanation construction
-  adapter.ts             # MemoryStoreAdapter interface + shared errors
-  indexeddb-adapter.ts   # local-first implementation of the adapter
-  archive.ts             # export/import, merge reconciliation, migrations
-  memory-store.ts        # adapter singleton + React subscription binding
-  hooks.ts               # useMemories, useRecall, useMemoryMutations
+  types.ts                 # records, scope, status, origin, provenance, archive, query
+  invariants.ts            # pure lineage/status/authority predicates
+  validation.ts            # zod schemas for records, inputs, archives
+  errors.ts                # MemoryConflictError, ImportValidationError, transition errors
+  transactions.ts          # RevisionTransaction / StatusTransaction builders
+  ranking.ts               # deterministic lexical scoring + explanations
+  adapter.ts               # MemoryStoreAdapter interface
+  indexeddb-adapter.ts     # local-first implementation, atomic transactions
+  memory-adapter-inmemory.ts # test double implementing the same contract
+  archive.ts               # export, validation pipeline, migration, merge/replace
+  memory-service.ts        # authority policy, consumer-facing API
+  memory-store.ts          # service singleton + subscription binding
+  hooks.ts                 # useMemories, useRecall, useMemoryMutations
+
+src/lib/memory/__tests__/
+  invariants.test.ts
+  service-lifecycle.test.ts
+  approval-conflict.test.ts
+  forget-purge.test.ts
+  lineage-integrity.test.ts
+  recall-determinism.test.ts
+  archive.test.ts
 
 src/components/memory/
-  MemoryInspector.tsx    # page shell: filters + list + detail
-  MemoryFilters.tsx      # search box, scope/type/status/visibility filters
-  MemoryList.tsx         # results, pending-candidate section separated
-  MemoryCard.tsx         # summary row with status/visibility badges
-  MemoryDetail.tsx       # full record, provenance, lineage history
-  MemoryEditor.tsx       # create + update form
-  RecallExplanation.tsx  # renders why a memory matched
-  PrivacyBadge.tsx       # local-only vs syncable vs externally-shareable
-  ArchiveControls.tsx    # export / import with merge-or-replace choice
+  MemoryInspector.tsx      # page shell: filters + list + detail
+  MemoryFilters.tsx
+  MemoryList.tsx
+  PendingReviewPanel.tsx   # candidates, approve/reject, conflict resolution
+  MemoryCard.tsx
+  MemoryDetail.tsx         # separates "what it says" from "where it came from"
+  ProvenancePanel.tsx      # originating source + per-revision events
+  LineageTimeline.tsx
+  MemoryEditor.tsx
+  RecallExplanationView.tsx
+  PrivacyBadge.tsx
+  ArchiveControls.tsx      # export / import with validation report
 
-src/routes/index.tsx     # placeholder replaced by the memory inspector
+src/routes/index.tsx       # placeholder replaced by the memory inspector
 ```
 
-Structure notes:
+## Tests to write before substantial UI
 
-- Everything under `src/lib/memory` except `indexeddb-adapter.ts` is storage-agnostic and pure enough to test directly.
-- Components import `hooks.ts` only; no component touches IndexedDB or the adapter implementation.
-- No `src/server/`, server functions, or route API endpoints in this phase.
-- Existing TanStack Start structure, root layout, and error boundaries are untouched; `src/routes/index.tsx` gains its own `head()` metadata for the inspector.
+Run against both the in-memory double and the IndexedDB adapter through the same contract:
+
+- create user memory (immediately active) and propose model candidate (pending)
+- update creates a new revision, supersedes the prior active, links both directions
+- pending approval and rejection transitions
+- conflicting approval: strict mode raises `LINEAGE_ALREADY_ACTIVE`; supersede mode replaces atomically
+- forget removes the record from recall immediately; restore returns it, and conflicts when the lineage re-activated
+- purge is permanent for a record and for a whole lineage
+- lineage integrity: one active per lineage, contiguous revisions, symmetric links, after every operation
+- provenance: `originating` unchanged across edits; each revision carries its own `revisionEvent`
+- archive round-trip: export then import reproduces an identical store
+- merge import is idempotent when applied twice
+- malformed archive (bad version, duplicate ids, broken lineage, two actives, dangling links) fails and leaves the store unmodified
+- replace import validation failure leaves the existing store intact
+- recall determinism: identical inputs produce identical ordering and explanations, including under tie conditions
 
 ## Inspector experience
 
-- Create a memory: title, content, type, scope, tags, confidence, visibility. Committed as `active` immediately because the origin is the user.
-- Pending candidates render in their own reviewable section with approve/reject actions, so authoritative and proposed memory are never visually mixed.
-- Search and filter across scope, type, status, tags, and visibility, with result counts.
-- Each result can expand to show provenance (origin, captured time, source excerpt) and the recall explanation.
-- Detail view shows the full lineage: every revision, what superseded what, and when.
-- Edit produces a new revision; forget soft-deletes with restore, and purge permanently removes.
-- Export downloads the complete archive as JSON; import accepts it back in merge or replace mode with a summary of what changed.
+Built after the contract is done and tested, against the service API only.
+
+- Create: title, content, type, scope, tags, source confidence, visibility — committed as `active` because the origin is the user.
+- Pending candidates live in their own review panel, never mixed into authoritative results, with approve / reject and explicit conflict resolution.
+- Search and filter across scope, type, status, tags, and visibility, with counts.
+- Every result can expand into detail: the memory content, a clearly separated provenance panel (originating source, excerpt, per-revision events), the lineage timeline, and the recall explanation.
+- Edit produces a new revision; forget removes it from recall with undo; purge is a separate, confirmed, permanent action.
+- Export downloads the complete archive; import shows a validation report and a pre-commit diff before anything changes.
 - A persistent indicator states that memories are stored only on this device, and any record marked beyond `local-only` is badged distinctly.
 
 ## Out of scope for Phase 1
 
-Cloud sync, authentication, embeddings or semantic retrieval, automatic memory extraction from conversations, model adapters, and the MCP server. The types, adapter interface, visibility field, and archive format are shaped so each of those can be added without restructuring this phase.
+Cloud sync, authentication, embeddings or semantic retrieval, automatic memory extraction, model adapters, MCP, and any server-side persistence. The types, service/adapter split, visibility field, and archive format are shaped so each can be added without restructuring this phase.
