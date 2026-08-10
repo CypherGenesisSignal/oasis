@@ -26,18 +26,20 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Memory Pool Inspector — local-first model memory" },
+      { title: "Oasis — Memory Pool Inspector" },
       {
         name: "description",
         content:
-          "Inspect, approve and curate a local-first memory pool shared by cloud models, local models and external agents. Nothing leaves your device.",
+          "Oasis is a private, local-first memory pool for inspecting, approving, and curating memories.",
       },
-      { property: "og:title", content: "Memory Pool Inspector — local-first model memory" },
+      { property: "og:title", content: "Oasis — Memory Pool Inspector" },
       {
         property: "og:description",
         content:
-          "A provenance-tracked memory store with authoritative revisions, model candidates and portable archives.",
+          "A provenance-aware memory store with authoritative revisions, model candidates, and portable archives.",
       },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: MemoryInspector,
@@ -138,7 +140,7 @@ function MemoryInspector() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-end justify-between gap-4 px-6 py-6">
           <div>
             <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-primary">
-              Phase 1 · local-first
+              Oasis · local-first memory
             </p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight">Memory Pool Inspector</h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
