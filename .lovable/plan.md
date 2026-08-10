@@ -1,69 +1,200 @@
-# Local-first model memory pool
+# Phase 1 — Trustworthy local memory core
 
-## Recommendation
+Provider-neutral, local-first. No cloud sync, embeddings, automatic extraction, or MCP server in this phase — only interfaces that leave room for them.
 
-Build the memory pool as a small, provider-neutral memory layer rather than coupling it to a particular model or MCP implementation. MCP should be one adapter into the pool, alongside direct app access and local/cloud model adapters.
+## Memory record schema
 
-The simplest consumer experience is:
+```ts
+type MemoryId = string;              // "mem_" + uuid, stable for the record's lifetime
+type LineageId = string;             // stable across supersede chains
 
-- Memory is saved locally by default.
-- The user can inspect, edit, forget, export, and optionally sync selected memories.
-- Any model in the stack can request the same small set of operations.
-- External clients can use the same operations through an MCP server when enabled.
+type MemoryType =
+  | "fact" | "preference" | "decision" | "summary"
+  | "entity" | "relationship" | "note" | "reference";
 
-```text
-Cloud model ─┐
-Local model ─┼─> Memory adapter contract ─> Local memory store
-MCP client ──┘                                  │
-                                      optional encrypted sync
+type MemoryScope =
+  | { kind: "personal" }
+  | { kind: "project"; projectId: string }
+  | { kind: "conversation"; conversationId: string };
+
+type MemoryStatus =
+  | "pending"      // candidate proposed automatically; not authoritative
+  | "active"       // authoritative
+  | "superseded"   // replaced by a newer record in the same lineage
+  | "rejected"     // candidate declined by the user
+  | "deleted";     // soft-deleted, retained for undo/audit
+
+type MemoryOrigin =
+  | { kind: "user" }                                        // committed immediately
+  | { kind: "model"; modelId: string; runtime: "local" | "cloud" | "unknown" }
+  | { kind: "import"; fileName: string }
+  | { kind: "system" };
+
+type MemoryVisibility = "local-only" | "syncable" | "externally-shareable";
+
+interface MemoryProvenance {
+  origin: MemoryOrigin;
+  capturedAt: string;          // ISO
+  sourceExcerpt?: string;      // the text the memory came from
+  sourceRef?: string;          // conversation/message/file pointer
+  approvedBy?: "user";
+  approvedAt?: string;
+}
+
+interface MemoryRecord {
+  id: MemoryId;
+  lineageId: LineageId;
+  revision: number;            // 1-based within the lineage
+  supersedesId?: MemoryId;     // previous record in the lineage
+  supersededById?: MemoryId;   // set when this record is replaced
+
+  title: string;               // short, human-scannable
+  content: string;             // the memory body
+  type: MemoryType;
+  scope: MemoryScope;
+  tags: string[];
+
+  status: MemoryStatus;
+  confidence: number;          // 0..1
+  visibility: MemoryVisibility; // defaults to "local-only"
+
+  provenance: MemoryProvenance;
+  createdAt: string;
+  updatedAt: string;
+  lastRecalledAt?: string;
+  recallCount: number;
+
+  schemaVersion: number;
+}
 ```
 
-## Product scope for the first milestone
+Invariants enforced in the domain layer, not the UI:
 
-1. Create a memory record format supporting both conversation memory and project knowledge.
-2. Implement the core operations:
-   - `remember`: save a fact, preference, decision, summary, or project item.
-   - `recall`: retrieve relevant memories for a query and scope.
-   - `list`: browse recent memories by scope and type.
-   - `forget`: delete one memory or a group of memories.
-   - `update`: correct a memory without creating a duplicate.
-3. Use explicit scopes such as personal, project, and conversation, with source and confidence metadata.
-4. Add a local-first store with export/import so the user owns and can move their data.
-5. Build a simple memory inspector in the app so the system is understandable and correctable rather than invisible.
-6. Define an MCP-shaped tool contract, but keep the core independent of MCP so local models do not need an MCP runtime to use it.
-7. Defer cloud sync, embeddings, automatic extraction, and third-party MCP authentication until the local workflow proves useful.
+- At most one `active` record per `lineageId`.
+- An update never mutates in place: it writes a new revision, links `supersedesId`/`supersededById`, and flips the previous record to `superseded`.
+- `status: "pending"` records are excluded from authoritative recall results and are visually separated in the inspector.
+- User-created memories are created directly as `active`; model-originated ones are created as `pending`.
+- `visibility` defaults to `local-only`; changing it is an explicit, per-record user action.
+- Delete is a soft delete (`deleted`) with a purge action for permanent removal.
 
-## Consumer safeguards
+## Adapter contract
 
-- Never silently save every model message; save only explicit memories first, with a clear setting for any automation later.
-- Show why a memory was recalled and allow one-click forget/edit.
-- Keep private/local memories separate from anything marked for sync or external access.
-- Treat model-provided memory writes as pending until the user approves them, unless the user enables trusted automation.
-- Make export and full deletion straightforward.
+Consumers depend only on this interface, never on the storage implementation.
 
-## Technical implementation
+```ts
+interface MemoryQuery {
+  text?: string;
+  types?: MemoryType[];
+  scopeKinds?: Array<MemoryScope["kind"]>;
+  projectId?: string;
+  conversationId?: string;
+  statuses?: MemoryStatus[];
+  tags?: string[];
+  visibility?: MemoryVisibility[];
+  minConfidence?: number;
+  limit?: number;
+  cursor?: string;
+}
 
-- Rewrite the placeholder home route as a usable memory inspector and capture flow.
-- Add a client-safe memory domain module containing types, validation, ranking/filtering, and the adapter interface.
-- Add a local persistence implementation behind that interface; keep it replaceable so a cloud-backed implementation can be added without changing model integrations.
-- Add a server-side MCP definition only after the local contract is stable, exposing the same narrow operations and preserving the local/cloud privacy boundary.
-- Add optional cloud sync as a separate authenticated path, with per-user ownership and encrypted transport; do not make it the default source of truth.
-- Add route metadata for the finished home experience and preserve the existing TanStack Start structure.
+interface RecallExplanation {
+  matchedOn: Array<"title" | "content" | "tag" | "type" | "scope">;
+  matchedTerms: string[];
+  score: number;
+  reason: string;          // plain-language "why this was recalled"
+}
 
-## Suggested rollout
+interface RecalledMemory {
+  record: MemoryRecord;
+  explanation: RecallExplanation;
+}
 
-### Phase 1 — trustworthy local core
-Memory records, local persistence, inspector, search/filtering, export/import, edit, forget, and the adapter contract.
+interface MemoryStoreAdapter {
+  init(): Promise<void>;
 
-### Phase 2 — model integration
-A model-agnostic tool wrapper that lets any connected model call `remember`, `recall`, and `forget`, with approval controls for writes.
+  create(input: CreateMemoryInput): Promise<MemoryRecord>;      // user => active, model => pending
+  update(id: MemoryId, patch: UpdateMemoryPatch): Promise<MemoryRecord>; // new revision
+  approve(id: MemoryId): Promise<MemoryRecord>;                 // pending -> active
+  reject(id: MemoryId, reason?: string): Promise<MemoryRecord>;
+  softDelete(id: MemoryId): Promise<MemoryRecord>;
+  restore(id: MemoryId): Promise<MemoryRecord>;
+  purge(id: MemoryId): Promise<void>;
 
-### Phase 3 — optional sync and MCP
-Encrypted cloud sync, conflict handling, authenticated MCP access, and connectors for external agents.
+  get(id: MemoryId): Promise<MemoryRecord | null>;
+  lineage(lineageId: LineageId): Promise<MemoryRecord[]>;
+  list(query: MemoryQuery): Promise<{ items: MemoryRecord[]; nextCursor?: string }>;
+  recall(query: MemoryQuery): Promise<RecalledMemory[]>;        // scored + explained
 
-### Phase 4 — smarter automation
-Semantic retrieval, embeddings, deduplication, automatic candidate memories, retention rules, and user-controlled per-model permissions.
+  exportAll(): Promise<MemoryArchive>;
+  importArchive(archive: MemoryArchive, mode: "merge" | "replace"): Promise<ImportResult>;
 
-## Success criteria
+  subscribe(listener: () => void): () => void;
+  stats(): Promise<MemoryStats>;
+}
+```
 
-A consumer can understand what the pool knows, correct it, remove it, export it, and use the same memory across a local model and a cloud model without changing providers or exposing private local data by accident.
+`MemoryArchive` is `{ schemaVersion, exportedAt, records }` — a plain JSON document the user can save, read, and re-import. Import in `merge` mode is idempotent by `id`, and reconciles lineages so re-importing never produces two active records in one lineage.
+
+Deliberate seams for later phases (declared, not implemented):
+
+- `recall()` already returns scores and explanations, so an embedding-backed ranker can replace the lexical one behind the same signature.
+- `visibility` and `MemoryArchive` are the hooks cloud sync will use.
+- `MemoryOrigin` with `runtime: "local" | "cloud"` is what model adapters and an MCP adapter will populate; nothing in Phase 1 depends on those runtimes existing.
+
+## Local persistence approach
+
+- Source of truth is the browser's local storage layer via IndexedDB, accessed only inside the adapter implementation. No data leaves the device in Phase 1 — no server functions, no network calls, no backend.
+- Records are stored in a single object store keyed by `id`, with secondary indexes on `lineageId`, `status`, `scope.kind`, `type`, and `updatedAt`.
+- Writes go through a small transactional helper so create/update/supersede happen atomically and the one-active-per-lineage invariant cannot break on a partial write.
+- Search in Phase 1 is lexical: normalized token matching over title, content, and tags, weighted by field, recency, and confidence. The explanation object is produced by the same pass that computes the score, so "why this was recalled" is real, not reconstructed.
+- The store is hydrated on the client only; SSR renders an empty, non-mismatching shell and the inspector populates after hydration.
+- Schema evolution is handled by `schemaVersion` plus a forward-migration step at `init()` and at import time.
+
+## File and module structure
+
+```text
+src/lib/memory/
+  types.ts               # record, scope, status, origin, archive, query types
+  invariants.ts          # lineage/supersede/status rules, pure functions
+  validation.ts          # zod schemas for records, inputs, archives
+  ranking.ts             # lexical scoring + RecallExplanation construction
+  adapter.ts             # MemoryStoreAdapter interface + shared errors
+  indexeddb-adapter.ts   # local-first implementation of the adapter
+  archive.ts             # export/import, merge reconciliation, migrations
+  memory-store.ts        # adapter singleton + React subscription binding
+  hooks.ts               # useMemories, useRecall, useMemoryMutations
+
+src/components/memory/
+  MemoryInspector.tsx    # page shell: filters + list + detail
+  MemoryFilters.tsx      # search box, scope/type/status/visibility filters
+  MemoryList.tsx         # results, pending-candidate section separated
+  MemoryCard.tsx         # summary row with status/visibility badges
+  MemoryDetail.tsx       # full record, provenance, lineage history
+  MemoryEditor.tsx       # create + update form
+  RecallExplanation.tsx  # renders why a memory matched
+  PrivacyBadge.tsx       # local-only vs syncable vs externally-shareable
+  ArchiveControls.tsx    # export / import with merge-or-replace choice
+
+src/routes/index.tsx     # placeholder replaced by the memory inspector
+```
+
+Structure notes:
+
+- Everything under `src/lib/memory` except `indexeddb-adapter.ts` is storage-agnostic and pure enough to test directly.
+- Components import `hooks.ts` only; no component touches IndexedDB or the adapter implementation.
+- No `src/server/`, server functions, or route API endpoints in this phase.
+- Existing TanStack Start structure, root layout, and error boundaries are untouched; `src/routes/index.tsx` gains its own `head()` metadata for the inspector.
+
+## Inspector experience
+
+- Create a memory: title, content, type, scope, tags, confidence, visibility. Committed as `active` immediately because the origin is the user.
+- Pending candidates render in their own reviewable section with approve/reject actions, so authoritative and proposed memory are never visually mixed.
+- Search and filter across scope, type, status, tags, and visibility, with result counts.
+- Each result can expand to show provenance (origin, captured time, source excerpt) and the recall explanation.
+- Detail view shows the full lineage: every revision, what superseded what, and when.
+- Edit produces a new revision; forget soft-deletes with restore, and purge permanently removes.
+- Export downloads the complete archive as JSON; import accepts it back in merge or replace mode with a summary of what changed.
+- A persistent indicator states that memories are stored only on this device, and any record marked beyond `local-only` is badged distinctly.
+
+## Out of scope for Phase 1
+
+Cloud sync, authentication, embeddings or semantic retrieval, automatic memory extraction from conversations, model adapters, and the MCP server. The types, adapter interface, visibility field, and archive format are shaped so each of those can be added without restructuring this phase.
