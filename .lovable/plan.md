@@ -96,12 +96,26 @@ interface MemoryRecord {
   createdAt: string;
   updatedAt: string;
   forgottenAt?: string;
-  lastRecalledAt?: string;
-  recallCount: number;
 
   schemaVersion: number;
 }
 ```
+
+`lastRecalledAt` and `recallCount` are deliberately absent. Recall is a pure read in Phase 1: querying memory never mutates the archive. If recall telemetry is wanted later it goes in a separate usage-metadata store that is not authoritative memory content, is not an input to ranking, cannot affect deterministic recall, and can be discarded independently.
+
+## Status transitions
+
+Statuses change only through this finite state machine, defined in `transitions.ts` and tested directly:
+
+```text
+pending    -> active       approval
+pending    -> rejected     rejection
+active     -> superseded   revision / supersede
+active     -> forgotten    forget
+forgotten  -> active       restore, only when the lineage has no active record
+```
+
+Every other transition — including anything out of `superseded` or `rejected`, and any self-transition — fails with a domain `MemoryTransitionError` naming the from/to pair. Creating a new active revision during an update is the **creation of a new record**, not a transition of an existing one; the prior record's `active -> superseded` move is the only transition that update performs.
 
 ## Invariants
 
@@ -110,8 +124,8 @@ Enforced in `invariants.ts` (pure predicates) and applied by the service and ada
 1. At most one `active` record per `lineageId`, at every observable point in time.
 2. `revision` values within a lineage are contiguous starting at 1, with no duplicates.
 3. `supersedesId`/`supersededById` are symmetric and reference records in the same lineage.
-4. Only `pending` records may transition to `active` (approval) or `rejected`.
-5. `forgotten` and `pending` records never appear in recall results.
+4. Every status change is a permitted edge of the state machine above.
+5. `forgotten`, `rejected`, `superseded`, and `pending` records never appear in recall results.
 6. `originating` provenance is immutable across a lineage.
 7. `visibility` defaults to `local-only`; widening it is an explicit per-record user action.
 
@@ -119,10 +133,13 @@ Enforced in `invariants.ts` (pure predicates) and applied by the service and ada
 
 Explicit and distinct at the consumer level:
 
-- **Forget** — sets `status: "forgotten"` and `forgottenAt`. The memory **immediately stops participating in recall** and stops being authoritative; if it was the lineage's active record, the lineage has no active record afterward. It remains visible in the inspector under an explicit "forgotten" filter for undo and audit. `restore()` returns it to `active` only if the lineage still has no active record; otherwise it raises a conflict.
-- **Purge** — permanent physical removal of a record, or of an entire lineage. Irreversible, confirmed in the UI, and never implied by forget.
+- **Forget** — sets `status: "forgotten"` and `forgottenAt`. The memory **immediately stops participating in recall** and stops being authoritative; if it was the lineage's active record, the lineage has no active record afterward. It remains visible in the inspector under an explicit "forgotten" filter for undo and audit. `restore()` returns it to `active` only when the lineage still has no active record; otherwise it raises a conflict.
+- **Purge** — permanent physical removal of an **entire lineage**, never of an individual revision. Irreversible, confirmed in the UI, and never implied by forget.
+
+Purge is lineage-scoped because removing one revision from a `1 -> 2 -> 3` chain cannot preserve contiguous revisions, symmetric links, and referential integrity without rewriting history or lineage identity. Revisions are never renumbered, supersede history is never rewritten, and lineage history is never silently repaired after deletion. A forgotten revision stays retained for undo and audit until its whole lineage is purged. Single-revision physical deletion for privacy/compliance is out of scope and would need explicit redaction/tombstone semantics rather than a weakening of these invariants.
 
 Both are covered by dedicated tests asserting recall exclusion is immediate.
+
 
 ## Atomic lineage transactions
 
