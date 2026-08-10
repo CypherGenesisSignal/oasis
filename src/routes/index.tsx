@@ -1,4 +1,5 @@
 import { ArchivePanel } from "@/components/memory/archive-panel";
+import { DetailsSection } from "@/components/memory/details-section";
 import { MemoryDetail } from "@/components/memory/memory-detail";
 import { defaultFilters, MemoryFilters, type FilterState } from "@/components/memory/memory-filters";
 import { MemoryForm, toDraft, useDraftForm } from "@/components/memory/memory-form";
