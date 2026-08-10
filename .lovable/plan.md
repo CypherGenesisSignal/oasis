@@ -280,8 +280,8 @@ Import is a strict pipeline that touches nothing live until it fully succeeds:
 4. **Validate lineage** — contiguous authoritative revisions from 1, symmetric supersede links, no cycles, no dangling references; pending candidates carry no revision or supersede links and any `proposedAgainstId` resolves within the same lineage.
 5. **Validate status** — at most one `active` per lineage; statuses consistent with links.
 6. **Validate provenance** — `originating` present and well-formed, `events` non-empty, chronologically ordered, and using only defined actions; an incoming record whose `originating` differs from the existing record with the same `id` is rejected rather than rewritten.
-6. **Reconcile** — merge mode is idempotent by `id` and resolves incoming lineages against existing ones without ever producing two active records; replace mode builds the complete target set.
-7. **Commit** — a single atomic write. For replace, the existing store is swapped out only after the incoming set has completely validated and migrated; validation failure leaves the live store byte-identical.
+7. **Reconcile** — merge mode is idempotent by `id` and resolves incoming lineages against existing ones without ever producing two active records; replace mode builds the complete target set.
+8. **Commit** — a single atomic write. For replace, the existing store is swapped out only after the incoming set has completely validated and migrated; validation failure leaves the live store unmodified.
 
 Any failure returns a structured `ImportValidationError` listing every problem found, and mutates nothing. The UI shows a pre-commit diff summary (added / updated / skipped / conflicting).
 
@@ -337,11 +337,14 @@ Run against both the in-memory double and the IndexedDB adapter through the same
 - create user memory (immediately active) and propose model candidate (pending)
 - update creates a new revision, supersedes the prior active, links both directions
 - the transition state machine: every permitted edge succeeds, every other pair raises `MemoryTransitionError`
+- pending candidates hold no revision or supersede links, and proposing one leaves the targeted active record byte-for-byte unchanged
+- multiple pending candidates may target the same active record without consuming revision numbers
 - conflicting approval: strict mode raises `LINEAGE_ALREADY_ACTIVE`; supersede mode replaces atomically
+- stale approval: when the active record changed after the candidate was proposed, approval raises `CANDIDATE_BASE_STALE` and mutates nothing
 - forget removes the record from recall immediately; restore returns it, and conflicts when the lineage re-activated
 - `purgeLineage` permanently removes the whole lineage; no API path physically deletes a single revision
 - lineage integrity: one active per lineage, contiguous revisions, symmetric links, after every operation
-- provenance: `originating` unchanged across edits; each revision carries its own `revisionEvent`
+- provenance: `originating` unchanged across edits and lifecycle events; `events` is append-only, ordered, and never rewritten; each lifecycle transition appends exactly one entry
 - archive round-trip: export then import reproduces the same record set and lineage state (archive-level metadata such as `exportedAt` may legitimately differ; the document need not be byte-identical)
 - merge import is idempotent when applied twice
 - malformed archive (bad version, duplicate ids, broken lineage, two actives, dangling links) fails and leaves the store unmodified
