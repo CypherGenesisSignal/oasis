@@ -18,7 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useHydrated, useMemories, useMemoryMutations, useMemoryStats, useRecall } from "@/lib/memory/hooks";
 import { MemoryConflictError } from "@/lib/memory/errors";
-import type { MemoryQuery, MemoryRecord } from "@/lib/memory/types";
+import type { MemoryQuery, MemoryRecord, RecalledMemory } from "@/lib/memory/types";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
