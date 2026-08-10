@@ -133,17 +133,28 @@ forgotten  -> active       restore, only when the lineage has no active record
 
 Every other transition — including anything out of `superseded` or `rejected`, and any self-transition — fails with a domain `MemoryTransitionError` naming the from/to pair. Creating a new active revision during an update is the **creation of a new record**, not a transition of an existing one; the prior record's `active -> superseded` move is the only transition that update performs.
 
+## Pending candidates vs the authoritative chain
+
+A `pending` candidate is a proposal, not a revision. It never participates in authoritative lineage links:
+
+- `revision`, `supersedesId`, and `supersededById` are all unset while `status` is `pending`.
+- `proposedAgainstId` names the `active` record the candidate proposes to replace (absent when the candidate proposes a brand-new memory in a fresh lineage).
+- The targeted active record is left completely unchanged — no `supersededById`, no status change, no provenance event — until approval.
+
+Multiple pending candidates may target the same active record. They are competing proposals, they consume no authoritative revision numbers, and approving one does not implicitly reject the others (the inspector offers rejecting the rest as an explicit follow-up action).
+
 ## Invariants
 
 Enforced in `invariants.ts` (pure predicates) and applied by the service and adapter transactions:
 
 1. At most one `active` record per `lineageId`, at every observable point in time.
-2. `revision` values within a lineage are contiguous starting at 1, with no duplicates.
-3. `supersedesId`/`supersededById` are symmetric and reference records in the same lineage.
+2. Authoritative `revision` values within a lineage are contiguous starting at 1, with no duplicates. Pending candidates hold no revision number and are excluded from this check.
+3. `supersedesId`/`supersededById` are symmetric and reference records in the same lineage; neither appears on a `pending` record.
 4. Every status change is a permitted edge of the state machine above.
 5. `forgotten`, `rejected`, `superseded`, and `pending` records never appear in recall results.
-6. `originating` provenance is immutable across a lineage.
+6. `originating` provenance is immutable across a lineage, and each record's `events` list is append-only and chronologically ordered.
 7. `visibility` defaults to `local-only`; widening it is an explicit per-record user action.
+8. `proposedAgainstId` is set only on `pending` records and must reference a record in the same lineage.
 
 ## Forget vs purge
 
