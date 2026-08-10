@@ -15,7 +15,7 @@ export function DetailsSection({
   defaultOpen = false,
 }: {
   label: string;
-  hint?: string;
+  hint?: string | undefined;
   children: ReactNode;
   className?: string;
   defaultOpen?: boolean;

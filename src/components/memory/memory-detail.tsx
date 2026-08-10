@@ -1,4 +1,5 @@
 import { AuthorityBadge, Chip, OriginBadge, StatusBadge, VisibilityBadge } from "@/components/memory/badges";
+import { DetailsSection } from "@/components/memory/details-section";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,9 +12,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import { useLineage } from "@/lib/memory/hooks";
-import type { MemoryRecord } from "@/lib/memory/types";
+import type { MemoryRecord, RecalledMemory } from "@/lib/memory/types";
 import { cn } from "@/lib/utils";
 
 function ts(value: string) {
@@ -22,6 +22,7 @@ function ts(value: string) {
 
 export function MemoryDetail({
   record,
+  recall,
   onEdit,
   onApprove,
   onReject,
@@ -31,6 +32,7 @@ export function MemoryDetail({
   busy,
 }: {
   record: MemoryRecord;
+  recall?: RecalledMemory | undefined;
   onEdit: () => void;
   onApprove: (mode: "strict" | "supersede") => void;
   onReject: () => void;
@@ -42,14 +44,11 @@ export function MemoryDetail({
   const lineage = useLineage(record.lineageId);
 
   return (
-    <div className="space-y-5 rounded-md border border-border bg-surface p-5">
+    <div className="space-y-4 rounded-md border border-border bg-surface p-5">
       <header className="space-y-3">
         <div className="flex flex-wrap gap-1.5">
           <StatusBadge status={record.status} />
-          <AuthorityBadge status={record.status} />
-          <VisibilityBadge visibility={record.visibility} />
           <Chip>{record.type}</Chip>
-          <Chip>conf {record.sourceConfidence.toFixed(2)}</Chip>
         </div>
         <h2 className="text-lg font-semibold leading-tight">{record.title}</h2>
         <p className="whitespace-pre-wrap text-sm text-foreground/90">{record.content}</p>
@@ -62,91 +61,12 @@ export function MemoryDetail({
         ) : null}
       </header>
 
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 font-mono text-[11px] text-muted-foreground">
-        <div>
-          <dt className="uppercase tracking-wider">id</dt>
-          <dd className="break-all text-foreground/80">{record.id}</dd>
-        </div>
-        <div>
-          <dt className="uppercase tracking-wider">lineage</dt>
-          <dd className="break-all text-foreground/80">{record.lineageId}</dd>
-        </div>
-        <div>
-          <dt className="uppercase tracking-wider">created</dt>
-          <dd className="text-foreground/80">{ts(record.createdAt)}</dd>
-        </div>
-        <div>
-          <dt className="uppercase tracking-wider">updated</dt>
-          <dd className="text-foreground/80">{ts(record.updatedAt)}</dd>
-        </div>
-        {record.proposedAgainstId ? (
-          <div className="col-span-2">
-            <dt className="uppercase tracking-wider">proposed against</dt>
-            <dd className="break-all text-foreground/80">{record.proposedAgainstId}</dd>
-          </div>
-        ) : null}
-      </dl>
-
-      <Separator />
-
-      <section className="space-y-2">
-        <h3 className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-          Provenance (append-only)
-        </h3>
-        <div className="rounded-sm border border-border bg-background p-3">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">origin</p>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <OriginBadge origin={record.provenance.originating.origin} />
-            <span className="font-mono text-[11px] text-muted-foreground">
-              {ts(record.provenance.originating.recordedAt)}
-            </span>
-          </div>
-        </div>
-        <ol className="space-y-1.5">
-          {record.provenance.events.map((event, index) => (
-            <li
-              key={`${event.recordedAt}-${index}`}
-              className="flex flex-wrap items-center gap-2 rounded-sm border border-border/70 bg-background/60 px-3 py-2"
-            >
-              <span className="font-mono text-[11px] uppercase tracking-wider text-primary">
-                {event.action}
-              </span>
-              <OriginBadge origin={event.origin} />
-              <span className="font-mono text-[11px] text-muted-foreground">{ts(event.recordedAt)}</span>
-              {event.note ? <span className="text-xs text-muted-foreground">{event.note}</span> : null}
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section className="space-y-2">
-        <h3 className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">Lineage</h3>
-        <ol className="space-y-1.5">
-          {lineage.data.map((entry) => (
-            <li
-              key={entry.id}
-              className={cn(
-                "flex flex-wrap items-center gap-2 rounded-sm border px-3 py-2 text-xs",
-                entry.id === record.id ? "border-primary/50 bg-primary/10" : "border-border bg-background/60",
-              )}
-            >
-              <StatusBadge status={entry.status} />
-              <span className="font-mono text-[11px] text-muted-foreground">
-                {entry.revision ? `rev ${entry.revision}` : "candidate"}
-              </span>
-              <span className="truncate">{entry.title}</span>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <Separator />
-
+      {/* Primary actions, always visible and first. */}
       <div className="flex flex-wrap gap-2">
         {record.status === "active" ? (
           <>
             <Button size="sm" onClick={onEdit} disabled={busy}>
-              Edit (new revision)
+              Edit
             </Button>
             <Button size="sm" variant="secondary" onClick={onForget} disabled={busy}>
               Forget
@@ -160,7 +80,7 @@ export function MemoryDetail({
               Approve
             </Button>
             <Button size="sm" variant="secondary" onClick={() => onApprove("supersede")} disabled={busy}>
-              Approve &amp; supersede
+              Approve &amp; replace
             </Button>
             <Button size="sm" variant="ghost" onClick={onReject} disabled={busy}>
               Reject
@@ -169,32 +89,146 @@ export function MemoryDetail({
         ) : null}
 
         {record.status === "forgotten" ? (
-          <Button size="sm" variant="secondary" onClick={onRestore} disabled={busy}>
+          <Button size="sm" onClick={onRestore} disabled={busy}>
             Restore
           </Button>
         ) : null}
+      </div>
 
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button size="sm" variant="destructive" disabled={busy}>
-              Purge lineage
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Purge this entire lineage?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Forget only hides a memory from recall — it can be restored. Purge permanently deletes
-                every revision and candidate in this lineage, including its provenance. This cannot be
-                undone.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={onPurge}>Purge permanently</AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+      <p className="text-xs text-muted-foreground">
+        {record.status === "active"
+          ? "Editing keeps the old version in history. Forgetting hides it from recall — you can restore it later."
+          : record.status === "pending"
+            ? "A model proposed this. It stays out of recall as authoritative until you approve it."
+            : record.status === "forgotten"
+              ? "Hidden from recall. Restoring brings it back untouched."
+              : "Kept for history. It no longer answers recalls."}
+      </p>
+
+      {/* Everything below is internal machinery: secondary and collapsed. */}
+      <div className="space-y-2">
+        <DetailsSection label="Details" hint={record.status === "active" ? "authoritative" : "candidate"}>
+          <div className="flex flex-wrap gap-1.5">
+            <AuthorityBadge status={record.status} />
+            <VisibilityBadge visibility={record.visibility} />
+            <Chip>confidence {record.sourceConfidence.toFixed(2)}</Chip>
+            {record.revision ? <Chip>rev {record.revision}</Chip> : null}
+          </div>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 font-mono text-[11px] text-muted-foreground">
+            <div>
+              <dt className="uppercase tracking-wider">id</dt>
+              <dd className="break-all text-foreground/80">{record.id}</dd>
+            </div>
+            <div>
+              <dt className="uppercase tracking-wider">lineage</dt>
+              <dd className="break-all text-foreground/80">{record.lineageId}</dd>
+            </div>
+            <div>
+              <dt className="uppercase tracking-wider">created</dt>
+              <dd className="text-foreground/80">{ts(record.createdAt)}</dd>
+            </div>
+            <div>
+              <dt className="uppercase tracking-wider">updated</dt>
+              <dd className="text-foreground/80">{ts(record.updatedAt)}</dd>
+            </div>
+            {record.proposedAgainstId ? (
+              <div className="col-span-2">
+                <dt className="uppercase tracking-wider">proposed against</dt>
+                <dd className="break-all text-foreground/80">{record.proposedAgainstId}</dd>
+              </div>
+            ) : null}
+          </dl>
+        </DetailsSection>
+
+        {recall ? (
+          <DetailsSection label="Why this ranked" hint={recall.retrievalScore.toFixed(3)}>
+            <p className="text-xs text-muted-foreground">{recall.explanation.reason}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
+              {Object.entries(recall.explanation).map(([key, val]) =>
+                key === "reason" ? null : (
+                  <div key={key} className="flex items-center justify-between gap-2">
+                    <dt className="uppercase tracking-wider">{key}</dt>
+                    <dd className="text-foreground/80">
+                      {typeof val === "number" ? val.toFixed(3) : String(val)}
+                    </dd>
+                  </div>
+                ),
+              )}
+            </dl>
+          </DetailsSection>
+        ) : null}
+
+        <DetailsSection label="Provenance" hint={`${record.provenance.events.length} events`}>
+          <div className="rounded-sm border border-border bg-background p-3">
+            <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">origin</p>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <OriginBadge origin={record.provenance.originating.origin} />
+              <span className="font-mono text-[11px] text-muted-foreground">
+                {ts(record.provenance.originating.recordedAt)}
+              </span>
+            </div>
+          </div>
+          <ol className="space-y-1.5">
+            {record.provenance.events.map((event, index) => (
+              <li
+                key={`${event.recordedAt}-${index}`}
+                className="flex flex-wrap items-center gap-2 rounded-sm border border-border/70 bg-background/60 px-3 py-2"
+              >
+                <span className="font-mono text-[11px] uppercase tracking-wider text-primary">
+                  {event.action}
+                </span>
+                <OriginBadge origin={event.origin} />
+                <span className="font-mono text-[11px] text-muted-foreground">{ts(event.recordedAt)}</span>
+                {event.note ? <span className="text-xs text-muted-foreground">{event.note}</span> : null}
+              </li>
+            ))}
+          </ol>
+        </DetailsSection>
+
+        <DetailsSection label="History" hint={`${lineage.data.length} versions`}>
+          <ol className="space-y-1.5">
+            {lineage.data.map((entry) => (
+              <li
+                key={entry.id}
+                className={cn(
+                  "flex flex-wrap items-center gap-2 rounded-sm border px-3 py-2 text-xs",
+                  entry.id === record.id
+                    ? "border-primary/50 bg-primary/10"
+                    : "border-border bg-background/60",
+                )}
+              >
+                <StatusBadge status={entry.status} />
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {entry.revision ? `rev ${entry.revision}` : "candidate"}
+                </span>
+                <span className="truncate">{entry.title}</span>
+              </li>
+            ))}
+          </ol>
+        </DetailsSection>
+
+        <DetailsSection label="Danger zone">
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button size="sm" variant="destructive" disabled={busy}>
+                Delete permanently
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete this memory and all its history?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Forget only hides a memory from recall — it can be restored. This deletes every version
+                  and candidate in its history, including provenance. It cannot be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction onClick={onPurge}>Delete permanently</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </DetailsSection>
       </div>
     </div>
   );
