@@ -45,25 +45,36 @@ type MemoryOrigin =
 type MemoryVisibility = "local-only" | "syncable" | "externally-shareable";
 ```
 
-### Provenance is per-revision and append-only
+### Provenance: immutable origin plus an append-only event log
 
 ```ts
+type ProvenanceAction =
+  | "captured"
+  | "edited"
+  | "approved"
+  | "rejected"
+  | "forgotten"
+  | "restored"
+  | "imported";
+
 interface ProvenanceEntry {
   origin: MemoryOrigin;
   recordedAt: string;          // ISO
-  action: "captured" | "edited" | "approved" | "rejected" | "imported";
+  action: ProvenanceAction;
   sourceExcerpt?: string;      // verbatim text this memory came from
   sourceRef?: string;          // conversation/message/file pointer
   note?: string;
 }
 
 interface MemoryProvenance {
-  originating: ProvenanceEntry;   // the ORIGINAL source; copied forward, never rewritten
-  revisionEvent: ProvenanceEntry; // what produced THIS revision (e.g. a user edit)
+  originating: ProvenanceEntry;  // the ORIGINAL source; copied forward, never rewritten
+  events: ProvenanceEntry[];     // append-only, chronologically ordered
 }
 ```
 
-Editing a memory produces a new revision whose `revisionEvent` describes the edit, while `originating` is carried forward unchanged from the first revision in the lineage. The inspector renders "what it says" and "where it came from" as separate, non-competing regions, and the full chain of `revisionEvent`s is visible as lineage history.
+`originating` is immutable for the life of a lineage. `events` is append-only: every lifecycle event on a record — approval, rejection, forget, restore, import — appends an entry and rewrites nothing. Creating a new revision copies `originating` forward, leaves the prior revision's event log untouched (its history is preserved through the lineage itself), and starts the new revision's `events` with the single entry describing the event that created it. Purge removes the lineage entirely and therefore requires no surviving provenance entry inside it.
+
+The inspector renders "what it says" and "where it came from" as separate, non-competing regions, with the originating source shown distinctly from the per-record event log and the lineage timeline.
 
 ### Confidence is split, not overloaded
 
@@ -78,9 +89,14 @@ Model confidence is not a third stored field in Phase 1; it enters as the `sourc
 interface MemoryRecord {
   id: MemoryId;
   lineageId: LineageId;
-  revision: number;            // 1-based within the lineage
-  supersedesId?: MemoryId;
-  supersededById?: MemoryId;
+  // authoritative lineage position — assigned only when the record enters the
+  // authoritative chain. Always undefined while status is "pending".
+  revision?: number;           // 1-based within the lineage
+  supersedesId?: MemoryId;     // authoritative link; never set on a pending candidate
+  supersededById?: MemoryId;   // authoritative link; never set on a pending candidate
+
+  // candidate intent — only meaningful while status is "pending"
+  proposedAgainstId?: MemoryId;
 
   title: string;
   content: string;
@@ -117,17 +133,28 @@ forgotten  -> active       restore, only when the lineage has no active record
 
 Every other transition — including anything out of `superseded` or `rejected`, and any self-transition — fails with a domain `MemoryTransitionError` naming the from/to pair. Creating a new active revision during an update is the **creation of a new record**, not a transition of an existing one; the prior record's `active -> superseded` move is the only transition that update performs.
 
+## Pending candidates vs the authoritative chain
+
+A `pending` candidate is a proposal, not a revision. It never participates in authoritative lineage links:
+
+- `revision`, `supersedesId`, and `supersededById` are all unset while `status` is `pending`.
+- `proposedAgainstId` names the `active` record the candidate proposes to replace (absent when the candidate proposes a brand-new memory in a fresh lineage).
+- The targeted active record is left completely unchanged — no `supersededById`, no status change, no provenance event — until approval.
+
+Multiple pending candidates may target the same active record. They are competing proposals, they consume no authoritative revision numbers, and approving one does not implicitly reject the others (the inspector offers rejecting the rest as an explicit follow-up action).
+
 ## Invariants
 
 Enforced in `invariants.ts` (pure predicates) and applied by the service and adapter transactions:
 
 1. At most one `active` record per `lineageId`, at every observable point in time.
-2. `revision` values within a lineage are contiguous starting at 1, with no duplicates.
-3. `supersedesId`/`supersededById` are symmetric and reference records in the same lineage.
+2. Authoritative `revision` values within a lineage are contiguous starting at 1, with no duplicates. Pending candidates hold no revision number and are excluded from this check.
+3. `supersedesId`/`supersededById` are symmetric and reference records in the same lineage; neither appears on a `pending` record.
 4. Every status change is a permitted edge of the state machine above.
 5. `forgotten`, `rejected`, `superseded`, and `pending` records never appear in recall results.
-6. `originating` provenance is immutable across a lineage.
+6. `originating` provenance is immutable across a lineage, and each record's `events` list is append-only and chronologically ordered.
 7. `visibility` defaults to `local-only`; widening it is an explicit per-record user action.
+8. `proposedAgainstId` is set only on `pending` records and must reference a record in the same lineage.
 
 ## Forget vs purge
 
@@ -151,19 +178,23 @@ Approving a `pending` candidate whose lineage already has an `active` record is 
 
 ```ts
 type ApprovalIntent =
-  | { mode: "supersede" }               // intentionally replace the current active record
-  | { mode: "strict" };                 // default
+  | { mode: "strict" }        // default
+  | { mode: "supersede" };    // intentionally replace the current active record
 
-// strict mode with an existing active record throws:
 class MemoryConflictError extends Error {
-  code: "LINEAGE_ALREADY_ACTIVE";
+  code: "LINEAGE_ALREADY_ACTIVE" | "CANDIDATE_BASE_STALE";
   lineageId: LineageId;
-  activeId: MemoryId;
+  activeId?: MemoryId;        // the lineage's current active record
+  expectedBaseId?: MemoryId;  // the candidate's proposedAgainstId
   candidateId: MemoryId;
 }
 ```
 
-Default is `strict`: approval fails with a domain-level conflict the UI surfaces as a side-by-side comparison requiring the user to choose supersede or reject. `supersede` mode performs the replacement as one atomic lineage transaction. Two authoritative memories are unreachable by construction.
+- **strict** (default) with an existing active record raises `LINEAGE_ALREADY_ACTIVE`. The UI surfaces a side-by-side comparison and the user chooses supersede or reject.
+- **supersede** runs one atomic transaction that: validates `proposedAgainstId` still identifies the lineage's current active record; assigns the candidate its authoritative `revision` (next in the chain); transitions the prior active record to `superseded`; establishes `supersedesId`/`supersededById` in both directions; transitions the candidate to `active`; and appends an `approved` provenance event. Either all of it lands or none of it does.
+- If the active record changed after the candidate was proposed, approval raises `CANDIDATE_BASE_STALE` rather than silently rebasing onto the new base. Resolution is an explicit user action: re-propose against the current active record, or reject.
+
+Two authoritative memories are unreachable by construction.
 
 ## Adapter contract
 
@@ -246,10 +277,11 @@ Import is a strict pipeline that touches nothing live until it fully succeeds:
 1. **Parse and validate shape** — zod schema over the archive and every record.
 2. **Validate schema version** — accept known versions, migrate forward in memory, reject unknown/newer.
 3. **Validate identity** — well-formed unique IDs, no duplicate `id`, records grouped by `lineageId`.
-4. **Validate lineage** — contiguous revisions from 1, symmetric supersede links, no cycles, no dangling references.
+4. **Validate lineage** — contiguous authoritative revisions from 1, symmetric supersede links, no cycles, no dangling references; pending candidates carry no revision or supersede links and any `proposedAgainstId` resolves within the same lineage.
 5. **Validate status** — at most one `active` per lineage; statuses consistent with links.
-6. **Reconcile** — merge mode is idempotent by `id` and resolves incoming lineages against existing ones without ever producing two active records; replace mode builds the complete target set.
-7. **Commit** — a single atomic write. For replace, the existing store is swapped out only after the incoming set has completely validated and migrated; validation failure leaves the live store byte-identical.
+6. **Validate provenance** — `originating` present and well-formed, `events` non-empty, chronologically ordered, and using only defined actions; an incoming record whose `originating` differs from the existing record with the same `id` is rejected rather than rewritten.
+7. **Reconcile** — merge mode is idempotent by `id` and resolves incoming lineages against existing ones without ever producing two active records; replace mode builds the complete target set.
+8. **Commit** — a single atomic write. For replace, the existing store is swapped out only after the incoming set has completely validated and migrated; validation failure leaves the live store unmodified.
 
 Any failure returns a structured `ImportValidationError` listing every problem found, and mutates nothing. The UI shows a pre-commit diff summary (added / updated / skipped / conflicting).
 
@@ -305,11 +337,14 @@ Run against both the in-memory double and the IndexedDB adapter through the same
 - create user memory (immediately active) and propose model candidate (pending)
 - update creates a new revision, supersedes the prior active, links both directions
 - the transition state machine: every permitted edge succeeds, every other pair raises `MemoryTransitionError`
+- pending candidates hold no revision or supersede links, and proposing one leaves the targeted active record byte-for-byte unchanged
+- multiple pending candidates may target the same active record without consuming revision numbers
 - conflicting approval: strict mode raises `LINEAGE_ALREADY_ACTIVE`; supersede mode replaces atomically
+- stale approval: when the active record changed after the candidate was proposed, approval raises `CANDIDATE_BASE_STALE` and mutates nothing
 - forget removes the record from recall immediately; restore returns it, and conflicts when the lineage re-activated
 - `purgeLineage` permanently removes the whole lineage; no API path physically deletes a single revision
 - lineage integrity: one active per lineage, contiguous revisions, symmetric links, after every operation
-- provenance: `originating` unchanged across edits; each revision carries its own `revisionEvent`
+- provenance: `originating` unchanged across edits and lifecycle events; `events` is append-only, ordered, and never rewritten; each lifecycle transition appends exactly one entry
 - archive round-trip: export then import reproduces the same record set and lineage state (archive-level metadata such as `exportedAt` may legitimately differ; the document need not be byte-identical)
 - merge import is idempotent when applied twice
 - malformed archive (bad version, duplicate ids, broken lineage, two actives, dangling links) fails and leaves the store unmodified
