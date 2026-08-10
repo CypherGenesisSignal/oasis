@@ -1,24 +1,269 @@
+import { ArchivePanel } from "@/components/memory/archive-panel";
+import { MemoryDetail } from "@/components/memory/memory-detail";
+import { defaultFilters, MemoryFilters, type FilterState } from "@/components/memory/memory-filters";
+import { MemoryForm, toDraft, useDraftForm } from "@/components/memory/memory-form";
+import { MemoryList } from "@/components/memory/memory-list";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useHydrated, useMemories, useMemoryMutations, useMemoryStats, useRecall } from "@/lib/memory/hooks";
+import { MemoryConflictError } from "@/lib/memory/errors";
+import type { MemoryQuery, MemoryRecord } from "@/lib/memory/types";
 import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({
+    meta: [
+      { title: "Memory Pool Inspector — local-first model memory" },
+      {
+        name: "description",
+        content:
+          "Inspect, approve and curate a local-first memory pool shared by cloud models, local models and external agents. Nothing leaves your device.",
+      },
+      { property: "og:title", content: "Memory Pool Inspector — local-first model memory" },
+      {
+        property: "og:description",
+        content:
+          "A provenance-tracked memory store with authoritative revisions, model candidates and portable archives.",
+      },
+    ],
+  }),
+  component: MemoryInspector,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+type Mode = "browse" | "recall";
+
+function MemoryInspector() {
+  const hydrated = useHydrated();
+  const [filters, setFilters] = useState<FilterState>(defaultFilters);
+  const [mode, setMode] = useState<Mode>("browse");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<null | { kind: "create" } | { kind: "edit"; record: MemoryRecord }>(
+    null,
+  );
+  const [modelId, setModelId] = useState("llama3:local");
+
+  const query = useMemo<MemoryQuery>(() => {
+    const statuses = filters.statuses.length
+      ? filters.statuses
+      : filters.includeForgotten
+        ? undefined
+        : (["pending", "active", "superseded", "rejected"] as const).slice();
+    return {
+      ...(filters.text.trim() ? { text: filters.text.trim() } : {}),
+      ...(filters.types.length ? { types: filters.types } : {}),
+      ...(statuses ? { statuses } : {}),
+      ...(filters.visibility.length ? { visibility: filters.visibility } : {}),
+    };
+  }, [filters]);
+
+  const browse = useMemories(query);
+  const recall = useRecall(query, mode === "recall");
+  const stats = useMemoryStats();
+  const mutations = useMemoryMutations();
+
+  const items = useMemo(
+    () =>
+      mode === "recall"
+        ? recall.data.map((hit) => ({ record: hit.record, recall: hit }))
+        : browse.data.map((record) => ({ record })),
+    [mode, recall.data, browse.data],
+  );
+
+  const selected = items.find((item) => item.record.id === selectedId)?.record ?? null;
+  const form = useDraftForm();
+  const busy = Object.values(mutations).some((m) => m.isPending);
+
+  function openCreate() {
+    form.reset();
+    setDialog({ kind: "create" });
+  }
+
+  function openEdit(record: MemoryRecord) {
+    form.reset(record);
+    setDialog({ kind: "edit", record });
+  }
+
+  async function run<T>(action: () => Promise<T>, success: string) {
+    try {
+      await action();
+      toast.success(success);
+    } catch (error) {
+      if (error instanceof MemoryConflictError) {
+        toast.error(`${error.code}: ${error.message}`);
+      } else {
+        toast.error(error instanceof Error ? error.message : "Operation failed");
+      }
+    }
+  }
+
+  async function submitDialog(as: "user" | "model") {
+    if (!dialog) return;
+    const draft = toDraft(form.value);
+    if (dialog.kind === "edit") {
+      const record = dialog.record;
+      await run(() => mutations.update.mutateAsync({ id: record.id, patch: draft }), "New revision saved");
+    } else if (as === "user") {
+      await run(() => mutations.create.mutateAsync(draft), "Memory saved as authoritative");
+    } else {
+      await run(
+        () =>
+          mutations.propose.mutateAsync({
+            draft,
+            modelId: modelId.trim() || "unknown-model",
+            runtime: modelId.includes(":local") ? "local" : "cloud",
+          }),
+        "Candidate queued for review",
+      );
+    }
+    setDialog(null);
+  }
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+    <main className="min-h-screen bg-background">
+      <header className="border-b border-border bg-surface">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-end justify-between gap-4 px-6 py-6">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-primary">
+              Phase 1 · local-first
+            </p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight">Memory Pool Inspector</h1>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+              One shared pool for cloud models, local models and external agents. Everything is stored in
+              this browser; models propose candidates, only you make a memory authoritative.
+            </p>
+          </div>
+          <Button onClick={openCreate}>Add memory</Button>
+        </div>
+
+        {hydrated && stats.data ? (
+          <div className="mx-auto grid max-w-7xl grid-cols-2 gap-px border-t border-border bg-border sm:grid-cols-4 lg:grid-cols-6">
+            {[
+              ["total", stats.data.total],
+              ["lineages", stats.data.lineages],
+              ["active", stats.data.byStatus.active],
+              ["pending", stats.data.byStatus.pending],
+              ["superseded", stats.data.byStatus.superseded],
+              ["forgotten", stats.data.byStatus.forgotten],
+            ].map(([label, value]) => (
+              <div key={String(label)} className="bg-surface px-6 py-3">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                  {label}
+                </p>
+                <p className="font-mono text-xl">{value}</p>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </header>
+
+      <div className="mx-auto grid max-w-7xl gap-6 px-6 py-6 lg:grid-cols-[20rem_minmax(0,1fr)_24rem]">
+        <aside className="space-y-4">
+          <MemoryFilters value={filters} onChange={setFilters} resultCount={items.length} />
+          <ArchivePanel />
+          <div className="space-y-2 rounded-md border border-border bg-surface p-4">
+            <Label htmlFor="model-id" className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+              Proposing model
+            </Label>
+            <Input
+              id="model-id"
+              value={modelId}
+              onChange={(event) => setModelId(event.target.value)}
+              className="bg-background font-mono text-xs"
+            />
+            <p className="text-xs text-muted-foreground">
+              Used when a memory is written as a model candidate. Suffix with <code>:local</code> to mark
+              it as an on-device runtime.
+            </p>
+          </div>
+        </aside>
+
+        <section className="space-y-3">
+          <Tabs value={mode} onValueChange={(next) => setMode(next as Mode)}>
+            <TabsList>
+              <TabsTrigger value="browse">Browse</TabsTrigger>
+              <TabsTrigger value="recall">Recall ranking</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <MemoryList
+            items={items}
+            selectedId={selectedId}
+            onSelect={(record) => setSelectedId(record.id)}
+            emptyLabel={
+              hydrated ? "No memories match these filters yet." : "Opening the local memory store…"
+            }
+          />
+        </section>
+
+        <aside>
+          {selected ? (
+            <MemoryDetail
+              record={selected}
+              busy={busy}
+              onEdit={() => openEdit(selected)}
+              onApprove={(mode) =>
+                void run(
+                  () => mutations.approve.mutateAsync({ id: selected.id, intent: { mode } }),
+                  "Candidate approved",
+                )
+              }
+              onReject={() => void run(() => mutations.reject.mutateAsync(selected.id), "Candidate rejected")}
+              onForget={() =>
+                void run(() => mutations.forget.mutateAsync(selected.id), "Memory excluded from recall")
+              }
+              onRestore={() => void run(() => mutations.restore.mutateAsync(selected.id), "Memory restored")}
+              onPurge={() =>
+                void run(async () => {
+                  await mutations.purge.mutateAsync(selected.lineageId);
+                  setSelectedId(null);
+                }, "Lineage purged")
+              }
+            />
+          ) : (
+            <div className="rounded-md border border-dashed border-border bg-surface p-10 text-center text-sm text-muted-foreground">
+              Select a memory to inspect its provenance and lineage.
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <Dialog open={dialog !== null} onOpenChange={(open) => !open && setDialog(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{dialog?.kind === "edit" ? "Edit memory" : "Add memory"}</DialogTitle>
+            <DialogDescription>
+              {dialog?.kind === "edit"
+                ? "Editing writes a new authoritative revision and supersedes the current one. The original provenance is preserved."
+                : "Save it yourself to make it authoritative, or record it as a model candidate that waits for your approval."}
+            </DialogDescription>
+          </DialogHeader>
+          <MemoryForm value={form.value} onChange={form.setValue} />
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setDialog(null)}>
+              Cancel
+            </Button>
+            {dialog?.kind === "create" ? (
+              <Button variant="secondary" disabled={!form.valid || busy} onClick={() => void submitDialog("model")}>
+                Save as candidate
+              </Button>
+            ) : null}
+            <Button disabled={!form.valid || busy} onClick={() => void submitDialog("user")}>
+              {dialog?.kind === "edit" ? "Save revision" : "Save as authoritative"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </main>
   );
 }
