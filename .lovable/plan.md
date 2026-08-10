@@ -45,25 +45,36 @@ type MemoryOrigin =
 type MemoryVisibility = "local-only" | "syncable" | "externally-shareable";
 ```
 
-### Provenance is per-revision and append-only
+### Provenance: immutable origin plus an append-only event log
 
 ```ts
+type ProvenanceAction =
+  | "captured"
+  | "edited"
+  | "approved"
+  | "rejected"
+  | "forgotten"
+  | "restored"
+  | "imported";
+
 interface ProvenanceEntry {
   origin: MemoryOrigin;
   recordedAt: string;          // ISO
-  action: "captured" | "edited" | "approved" | "rejected" | "imported";
+  action: ProvenanceAction;
   sourceExcerpt?: string;      // verbatim text this memory came from
   sourceRef?: string;          // conversation/message/file pointer
   note?: string;
 }
 
 interface MemoryProvenance {
-  originating: ProvenanceEntry;   // the ORIGINAL source; copied forward, never rewritten
-  revisionEvent: ProvenanceEntry; // what produced THIS revision (e.g. a user edit)
+  originating: ProvenanceEntry;  // the ORIGINAL source; copied forward, never rewritten
+  events: ProvenanceEntry[];     // append-only, chronologically ordered
 }
 ```
 
-Editing a memory produces a new revision whose `revisionEvent` describes the edit, while `originating` is carried forward unchanged from the first revision in the lineage. The inspector renders "what it says" and "where it came from" as separate, non-competing regions, and the full chain of `revisionEvent`s is visible as lineage history.
+`originating` is immutable for the life of a lineage. `events` is append-only: every lifecycle event on a record — approval, rejection, forget, restore, import — appends an entry and rewrites nothing. Creating a new revision copies `originating` forward, leaves the prior revision's event log untouched (its history is preserved through the lineage itself), and starts the new revision's `events` with the single entry describing the event that created it. Purge removes the lineage entirely and therefore requires no surviving provenance entry inside it.
+
+The inspector renders "what it says" and "where it came from" as separate, non-competing regions, with the originating source shown distinctly from the per-record event log and the lineage timeline.
 
 ### Confidence is split, not overloaded
 
