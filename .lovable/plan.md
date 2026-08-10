@@ -304,13 +304,13 @@ Run against both the in-memory double and the IndexedDB adapter through the same
 
 - create user memory (immediately active) and propose model candidate (pending)
 - update creates a new revision, supersedes the prior active, links both directions
-- pending approval and rejection transitions
+- the transition state machine: every permitted edge succeeds, every other pair raises `MemoryTransitionError`
 - conflicting approval: strict mode raises `LINEAGE_ALREADY_ACTIVE`; supersede mode replaces atomically
 - forget removes the record from recall immediately; restore returns it, and conflicts when the lineage re-activated
-- purge is permanent for a record and for a whole lineage
+- `purgeLineage` permanently removes the whole lineage; no API path physically deletes a single revision
 - lineage integrity: one active per lineage, contiguous revisions, symmetric links, after every operation
 - provenance: `originating` unchanged across edits; each revision carries its own `revisionEvent`
-- archive round-trip: export then import reproduces an identical store
+- archive round-trip: export then import reproduces the same record set and lineage state (archive-level metadata such as `exportedAt` may legitimately differ; the document need not be byte-identical)
 - merge import is idempotent when applied twice
 - malformed archive (bad version, duplicate ids, broken lineage, two actives, dangling links) fails and leaves the store unmodified
 - replace import validation failure leaves the existing store intact
@@ -324,7 +324,7 @@ Built after the contract is done and tested, against the service API only.
 - Pending candidates live in their own review panel, never mixed into authoritative results, with approve / reject and explicit conflict resolution.
 - Search and filter across scope, type, status, tags, and visibility, with counts.
 - Every result can expand into detail: the memory content, a clearly separated provenance panel (originating source, excerpt, per-revision events), the lineage timeline, and the recall explanation.
-- Edit produces a new revision; forget removes it from recall with undo; purge is a separate, confirmed, permanent action.
+- Edit produces a new revision; forget removes it from recall with undo; purging a whole lineage is a separate, confirmed, permanent action.
 - Export downloads the complete archive; import shows a validation report and a pre-commit diff before anything changes.
 - A persistent indicator states that memories are stored only on this device, and any record marked beyond `local-only` is badged distinctly.
 
