@@ -1,3 +1,4 @@
+import { DetailsSection } from "@/components/memory/details-section";
 import { Button } from "@/components/ui/button";
 import { archiveFileName, serializeArchive, type ImportMode } from "@/lib/memory/archive";
 import { useMemoryMutations } from "@/lib/memory/hooks";
@@ -42,15 +43,11 @@ export function ArchivePanel() {
 
   return (
     <div className="space-y-3 rounded-md border border-border bg-surface p-4">
-      <div>
-        <h3 className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">Archive</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Portable JSON. Imports are validated whole and applied in one transaction — a corrupt archive
-          changes nothing.
-        </p>
-      </div>
+      <h3 className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+        Your data
+      </h3>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <Button size="sm" variant="secondary" onClick={handleExport}>
           Export
         </Button>
@@ -62,6 +59,9 @@ export function ArchivePanel() {
         >
           Import
         </Button>
+      </div>
+
+      <DetailsSection label="Import options" hint={mode}>
         <div className="flex overflow-hidden rounded-sm border border-border">
           {(["merge", "replace"] as const).map((option) => (
             <button
@@ -69,7 +69,7 @@ export function ArchivePanel() {
               type="button"
               onClick={() => setMode(option)}
               className={
-                "px-2 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors " +
+                "flex-1 px-2 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors " +
                 (mode === option
                   ? "bg-primary/20 text-primary"
                   : "bg-surface text-muted-foreground hover:text-foreground")
@@ -79,7 +79,11 @@ export function ArchivePanel() {
             </button>
           ))}
         </div>
-      </div>
+        <p className="text-xs text-muted-foreground">
+          Portable JSON. Imports are validated whole and applied in one transaction — a corrupt archive
+          changes nothing. Replace swaps the whole pool; merge keeps what you have.
+        </p>
+      </DetailsSection>
 
       <input
         ref={fileInput}
