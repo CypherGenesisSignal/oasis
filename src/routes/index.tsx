@@ -74,7 +74,7 @@ function MemoryInspector() {
   const stats = useMemoryStats();
   const mutations = useMemoryMutations();
 
-  const items = useMemo(
+  const items = useMemo<Array<{ record: MemoryRecord; recall?: RecalledMemory }>>(
     () =>
       mode === "recall"
         ? recall.data.map((hit) => ({ record: hit.record, recall: hit }))
