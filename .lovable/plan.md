@@ -277,8 +277,9 @@ Import is a strict pipeline that touches nothing live until it fully succeeds:
 1. **Parse and validate shape** — zod schema over the archive and every record.
 2. **Validate schema version** — accept known versions, migrate forward in memory, reject unknown/newer.
 3. **Validate identity** — well-formed unique IDs, no duplicate `id`, records grouped by `lineageId`.
-4. **Validate lineage** — contiguous revisions from 1, symmetric supersede links, no cycles, no dangling references.
+4. **Validate lineage** — contiguous authoritative revisions from 1, symmetric supersede links, no cycles, no dangling references; pending candidates carry no revision or supersede links and any `proposedAgainstId` resolves within the same lineage.
 5. **Validate status** — at most one `active` per lineage; statuses consistent with links.
+6. **Validate provenance** — `originating` present and well-formed, `events` non-empty, chronologically ordered, and using only defined actions; an incoming record whose `originating` differs from the existing record with the same `id` is rejected rather than rewritten.
 6. **Reconcile** — merge mode is idempotent by `id` and resolves incoming lineages against existing ones without ever producing two active records; replace mode builds the complete target set.
 7. **Commit** — a single atomic write. For replace, the existing store is swapped out only after the incoming set has completely validated and migrated; validation failure leaves the live store byte-identical.
 
