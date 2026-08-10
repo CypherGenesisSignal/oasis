@@ -74,6 +74,9 @@ export class IndexedDbMemoryAdapter implements MemoryStoreAdapter {
   ): Promise<MemoryRecord[]> {
     const db = await this.database();
     const tx = db.transaction(STORE, "readwrite");
+    // An aborted transaction rejects tx.done; swallow it here so the original
+    // domain error is what callers see (and nothing escapes unhandled).
+    const settled = tx.done.catch(() => undefined);
     try {
       const snapshot = (await tx.store.getAll()) as MemoryRecord[];
       const next = reducer(snapshot);
@@ -88,6 +91,7 @@ export class IndexedDbMemoryAdapter implements MemoryStoreAdapter {
       } catch {
         /* already aborted */
       }
+      await settled;
       throw error;
     }
   }
