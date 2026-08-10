@@ -96,12 +96,26 @@ interface MemoryRecord {
   createdAt: string;
   updatedAt: string;
   forgottenAt?: string;
-  lastRecalledAt?: string;
-  recallCount: number;
 
   schemaVersion: number;
 }
 ```
+
+`lastRecalledAt` and `recallCount` are deliberately absent. Recall is a pure read in Phase 1: querying memory never mutates the archive. If recall telemetry is wanted later it goes in a separate usage-metadata store that is not authoritative memory content, is not an input to ranking, cannot affect deterministic recall, and can be discarded independently.
+
+## Status transitions
+
+Statuses change only through this finite state machine, defined in `transitions.ts` and tested directly:
+
+```text
+pending    -> active       approval
+pending    -> rejected     rejection
+active     -> superseded   revision / supersede
+active     -> forgotten    forget
+forgotten  -> active       restore, only when the lineage has no active record
+```
+
+Every other transition — including anything out of `superseded` or `rejected`, and any self-transition — fails with a domain `MemoryTransitionError` naming the from/to pair. Creating a new active revision during an update is the **creation of a new record**, not a transition of an existing one; the prior record's `active -> superseded` move is the only transition that update performs.
 
 ## Invariants
 
@@ -110,8 +124,8 @@ Enforced in `invariants.ts` (pure predicates) and applied by the service and ada
 1. At most one `active` record per `lineageId`, at every observable point in time.
 2. `revision` values within a lineage are contiguous starting at 1, with no duplicates.
 3. `supersedesId`/`supersededById` are symmetric and reference records in the same lineage.
-4. Only `pending` records may transition to `active` (approval) or `rejected`.
-5. `forgotten` and `pending` records never appear in recall results.
+4. Every status change is a permitted edge of the state machine above.
+5. `forgotten`, `rejected`, `superseded`, and `pending` records never appear in recall results.
 6. `originating` provenance is immutable across a lineage.
 7. `visibility` defaults to `local-only`; widening it is an explicit per-record user action.
 
@@ -119,10 +133,13 @@ Enforced in `invariants.ts` (pure predicates) and applied by the service and ada
 
 Explicit and distinct at the consumer level:
 
-- **Forget** — sets `status: "forgotten"` and `forgottenAt`. The memory **immediately stops participating in recall** and stops being authoritative; if it was the lineage's active record, the lineage has no active record afterward. It remains visible in the inspector under an explicit "forgotten" filter for undo and audit. `restore()` returns it to `active` only if the lineage still has no active record; otherwise it raises a conflict.
-- **Purge** — permanent physical removal of a record, or of an entire lineage. Irreversible, confirmed in the UI, and never implied by forget.
+- **Forget** — sets `status: "forgotten"` and `forgottenAt`. The memory **immediately stops participating in recall** and stops being authoritative; if it was the lineage's active record, the lineage has no active record afterward. It remains visible in the inspector under an explicit "forgotten" filter for undo and audit. `restore()` returns it to `active` only when the lineage still has no active record; otherwise it raises a conflict.
+- **Purge** — permanent physical removal of an **entire lineage**, never of an individual revision. Irreversible, confirmed in the UI, and never implied by forget.
+
+Purge is lineage-scoped because removing one revision from a `1 -> 2 -> 3` chain cannot preserve contiguous revisions, symmetric links, and referential integrity without rewriting history or lineage identity. Revisions are never renumbered, supersede history is never rewritten, and lineage history is never silently repaired after deletion. A forgotten revision stays retained for undo and audit until its whole lineage is purged. Single-revision physical deletion for privacy/compliance is out of scope and would need explicit redaction/tombstone semantics rather than a weakening of these invariants.
 
 Both are covered by dedicated tests asserting recall exclusion is immediate.
+
 
 ## Atomic lineage transactions
 
@@ -185,7 +202,7 @@ interface MemoryStoreAdapter {
   putNewLineage(record: MemoryRecord): Promise<MemoryRecord>;
   commitRevision(tx: RevisionTransaction): Promise<MemoryRecord>;   // atomic
   setStatus(tx: StatusTransaction): Promise<MemoryRecord>;          // atomic
-  purge(target: { id: MemoryId } | { lineageId: LineageId }): Promise<void>;
+  purgeLineage(lineageId: LineageId): Promise<void>;
 
   get(id: MemoryId): Promise<MemoryRecord | null>;
   lineage(lineageId: LineageId): Promise<MemoryRecord[]>;
@@ -201,13 +218,13 @@ interface MemoryStoreAdapter {
 }
 ```
 
-The **service layer** (`memory-service.ts`) exposes the consumer-facing API — `createUserMemory`, `proposeCandidate`, `updateMemory`, `approveCandidate`, `rejectCandidate`, `forget`, `restore`, `purge`, `search`, `recall`, `exportArchive`, `importArchive` — and is the only place origin-to-status policy exists.
+The **service layer** (`memory-service.ts`) exposes the consumer-facing API — `createUserMemory`, `proposeCandidate`, `updateMemory`, `approveCandidate`, `rejectCandidate`, `forget`, `restore`, `purgeLineage`, `search`, `recall`, `exportArchive`, `importArchive` — and is the only place origin-to-status policy exists. `recall()` and `search()` perform no writes.
 
 Seams for later phases, declared but unimplemented: `recall()` already returns scores and explanations so a semantic ranker can replace the lexical one behind the same signature; `visibility` and the archive format are the hooks for sync; `MemoryOrigin.runtime` is what model and MCP adapters will populate.
 
 ## Deterministic recall
 
-Given the same store contents, query, and ranking implementation, results and explanations are byte-identical:
+Recall is a read-only operation and produces no writes of any kind. Given the same store contents, query, and ranking implementation, results and explanations are identical:
 
 - Candidate records are collected from IndexedDB and then **sorted explicitly** — never returned in iteration order.
 - Scoring is pure and integer-stable: normalized token matching over title, content, and tags with fixed field weights, a bounded recency term derived from stored timestamps, and `sourceConfidence`. No `Date.now()` inside scoring — the query carries an evaluation timestamp.
@@ -243,7 +260,8 @@ src/lib/memory/
   types.ts                 # records, scope, status, origin, provenance, archive, query
   invariants.ts            # pure lineage/status/authority predicates
   validation.ts            # zod schemas for records, inputs, archives
-  errors.ts                # MemoryConflictError, ImportValidationError, transition errors
+  transitions.ts           # status state machine + permitted-edge checks
+  errors.ts                # MemoryConflictError, MemoryTransitionError, ImportValidationError
   transactions.ts          # RevisionTransaction / StatusTransaction builders
   ranking.ts               # deterministic lexical scoring + explanations
   adapter.ts               # MemoryStoreAdapter interface
@@ -286,13 +304,13 @@ Run against both the in-memory double and the IndexedDB adapter through the same
 
 - create user memory (immediately active) and propose model candidate (pending)
 - update creates a new revision, supersedes the prior active, links both directions
-- pending approval and rejection transitions
+- the transition state machine: every permitted edge succeeds, every other pair raises `MemoryTransitionError`
 - conflicting approval: strict mode raises `LINEAGE_ALREADY_ACTIVE`; supersede mode replaces atomically
 - forget removes the record from recall immediately; restore returns it, and conflicts when the lineage re-activated
-- purge is permanent for a record and for a whole lineage
+- `purgeLineage` permanently removes the whole lineage; no API path physically deletes a single revision
 - lineage integrity: one active per lineage, contiguous revisions, symmetric links, after every operation
 - provenance: `originating` unchanged across edits; each revision carries its own `revisionEvent`
-- archive round-trip: export then import reproduces an identical store
+- archive round-trip: export then import reproduces the same record set and lineage state (archive-level metadata such as `exportedAt` may legitimately differ; the document need not be byte-identical)
 - merge import is idempotent when applied twice
 - malformed archive (bad version, duplicate ids, broken lineage, two actives, dangling links) fails and leaves the store unmodified
 - replace import validation failure leaves the existing store intact
@@ -306,7 +324,7 @@ Built after the contract is done and tested, against the service API only.
 - Pending candidates live in their own review panel, never mixed into authoritative results, with approve / reject and explicit conflict resolution.
 - Search and filter across scope, type, status, tags, and visibility, with counts.
 - Every result can expand into detail: the memory content, a clearly separated provenance panel (originating source, excerpt, per-revision events), the lineage timeline, and the recall explanation.
-- Edit produces a new revision; forget removes it from recall with undo; purge is a separate, confirmed, permanent action.
+- Edit produces a new revision; forget removes it from recall with undo; purging a whole lineage is a separate, confirmed, permanent action.
 - Export downloads the complete archive; import shows a validation report and a pre-commit diff before anything changes.
 - A persistent indicator states that memories are stored only on this device, and any record marked beyond `local-only` is badged distinctly.
 
