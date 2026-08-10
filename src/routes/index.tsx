@@ -81,7 +81,8 @@ function MemoryInspector() {
     [mode, recall.data, browse.data],
   );
 
-  const selected = items.find((item) => item.record.id === selectedId)?.record ?? null;
+  const selectedItem = items.find((item) => item.record.id === selectedId) ?? null;
+  const selected = selectedItem?.record ?? null;
   const form = useDraftForm();
   const busy = Object.values(mutations).some((m) => m.isPending);
 
