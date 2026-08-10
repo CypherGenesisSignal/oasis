@@ -178,19 +178,23 @@ Approving a `pending` candidate whose lineage already has an `active` record is 
 
 ```ts
 type ApprovalIntent =
-  | { mode: "supersede" }               // intentionally replace the current active record
-  | { mode: "strict" };                 // default
+  | { mode: "strict" }        // default
+  | { mode: "supersede" };    // intentionally replace the current active record
 
-// strict mode with an existing active record throws:
 class MemoryConflictError extends Error {
-  code: "LINEAGE_ALREADY_ACTIVE";
+  code: "LINEAGE_ALREADY_ACTIVE" | "CANDIDATE_BASE_STALE";
   lineageId: LineageId;
-  activeId: MemoryId;
+  activeId?: MemoryId;        // the lineage's current active record
+  expectedBaseId?: MemoryId;  // the candidate's proposedAgainstId
   candidateId: MemoryId;
 }
 ```
 
-Default is `strict`: approval fails with a domain-level conflict the UI surfaces as a side-by-side comparison requiring the user to choose supersede or reject. `supersede` mode performs the replacement as one atomic lineage transaction. Two authoritative memories are unreachable by construction.
+- **strict** (default) with an existing active record raises `LINEAGE_ALREADY_ACTIVE`. The UI surfaces a side-by-side comparison and the user chooses supersede or reject.
+- **supersede** runs one atomic transaction that: validates `proposedAgainstId` still identifies the lineage's current active record; assigns the candidate its authoritative `revision` (next in the chain); transitions the prior active record to `superseded`; establishes `supersedesId`/`supersededById` in both directions; transitions the candidate to `active`; and appends an `approved` provenance event. Either all of it lands or none of it does.
+- If the active record changed after the candidate was proposed, approval raises `CANDIDATE_BASE_STALE` rather than silently rebasing onto the new base. Resolution is an explicit user action: re-propose against the current active record, or reject.
+
+Two authoritative memories are unreachable by construction.
 
 ## Adapter contract
 
