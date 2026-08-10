@@ -78,11 +78,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Lovable App" },
-      { name: "description", content: "Lovable Generated Project" },
-      { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Lovable App" },
-      { property: "og:description", content: "Lovable Generated Project" },
+      { title: "Oasis — Local-first memory" },
+      {
+        name: "description",
+        content: "Oasis is a local-first memory pool for people, models, and agents.",
+      },
+      { name: "author", content: "Oasis" },
+      { property: "og:title", content: "Oasis — Local-first memory" },
+      {
+        property: "og:description",
+        content: "A private, provenance-aware memory pool that stays on your device.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
