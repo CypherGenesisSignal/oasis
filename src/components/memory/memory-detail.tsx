@@ -143,17 +143,21 @@ export function MemoryDetail({
         {recall ? (
           <DetailsSection label="Why this ranked" hint={recall.retrievalScore.toFixed(3)}>
             <p className="text-xs text-muted-foreground">{recall.explanation.reason}</p>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
-              {Object.entries(recall.explanation).map(([key, val]) =>
-                key === "reason" ? null : (
-                  <div key={key} className="flex items-center justify-between gap-2">
-                    <dt className="uppercase tracking-wider">{key}</dt>
-                    <dd className="text-foreground/80">
-                      {typeof val === "number" ? val.toFixed(3) : String(val)}
-                    </dd>
-                  </div>
-                ),
-              )}
+            <dl className="space-y-1 font-mono text-[11px] text-muted-foreground">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="uppercase tracking-wider">matched on</dt>
+                <dd className="text-foreground/80">{recall.explanation.matchedOn.join(", ") || "—"}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="uppercase tracking-wider">terms</dt>
+                <dd className="text-foreground/80">{recall.explanation.matchedTerms.join(", ") || "—"}</dd>
+              </div>
+              {Object.entries(recall.explanation.fieldWeights).map(([field, weight]) => (
+                <div key={field} className="flex items-center justify-between gap-2">
+                  <dt className="uppercase tracking-wider">weight · {field}</dt>
+                  <dd className="text-foreground/80">{weight.toFixed(3)}</dd>
+                </div>
+              ))}
             </dl>
           </DetailsSection>
         ) : null}
