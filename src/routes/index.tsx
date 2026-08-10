@@ -1,4 +1,5 @@
 import { ArchivePanel } from "@/components/memory/archive-panel";
+import { DetailsSection } from "@/components/memory/details-section";
 import { MemoryDetail } from "@/components/memory/memory-detail";
 import { defaultFilters, MemoryFilters, type FilterState } from "@/components/memory/memory-filters";
 import { MemoryForm, toDraft, useDraftForm } from "@/components/memory/memory-form";
@@ -17,7 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useHydrated, useMemories, useMemoryMutations, useMemoryStats, useRecall } from "@/lib/memory/hooks";
 import { MemoryConflictError } from "@/lib/memory/errors";
-import type { MemoryQuery, MemoryRecord } from "@/lib/memory/types";
+import type { MemoryQuery, MemoryRecord, RecalledMemory } from "@/lib/memory/types";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -73,7 +74,7 @@ function MemoryInspector() {
   const stats = useMemoryStats();
   const mutations = useMemoryMutations();
 
-  const items = useMemo(
+  const items = useMemo<Array<{ record: MemoryRecord; recall?: RecalledMemory }>>(
     () =>
       mode === "recall"
         ? recall.data.map((hit) => ({ record: hit.record, recall: hit }))
@@ -81,7 +82,8 @@ function MemoryInspector() {
     [mode, recall.data, browse.data],
   );
 
-  const selected = items.find((item) => item.record.id === selectedId)?.record ?? null;
+  const selectedItem = items.find((item) => item.record.id === selectedId) ?? null;
+  const selected = selectedItem?.record ?? null;
   const form = useDraftForm();
   const busy = Object.values(mutations).some((m) => m.isPending);
 
@@ -148,22 +150,35 @@ function MemoryInspector() {
         </div>
 
         {hydrated && stats.data ? (
-          <div className="mx-auto grid max-w-7xl grid-cols-2 gap-px border-t border-border bg-border sm:grid-cols-4 lg:grid-cols-6">
-            {[
-              ["total", stats.data.total],
-              ["lineages", stats.data.lineages],
-              ["active", stats.data.byStatus.active],
-              ["pending", stats.data.byStatus.pending],
-              ["superseded", stats.data.byStatus.superseded],
-              ["forgotten", stats.data.byStatus.forgotten],
-            ].map(([label, value]) => (
-              <div key={String(label)} className="bg-surface px-6 py-3">
-                <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                  {label}
-                </p>
-                <p className="font-mono text-xl">{value}</p>
-              </div>
-            ))}
+          <div className="mx-auto max-w-7xl px-6 pb-5">
+            <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+              <span>
+                <span className="font-mono text-lg text-foreground">{stats.data.total}</span> memories
+              </span>
+              <span>
+                <span className="font-mono text-lg text-status-pending">
+                  {stats.data.byStatus.pending}
+                </span>{" "}
+                waiting for review
+              </span>
+            </div>
+            <DetailsSection label="Pool breakdown" className="mt-3 max-w-md">
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-1 font-mono text-[11px] text-muted-foreground">
+                {[
+                  ["lineages", stats.data.lineages],
+                  ["active", stats.data.byStatus.active],
+                  ["pending", stats.data.byStatus.pending],
+                  ["superseded", stats.data.byStatus.superseded],
+                  ["rejected", stats.data.byStatus.rejected],
+                  ["forgotten", stats.data.byStatus.forgotten],
+                ].map(([label, value]) => (
+                  <div key={String(label)} className="flex items-center justify-between gap-2">
+                    <dt className="uppercase tracking-wider">{label}</dt>
+                    <dd className="text-foreground/80">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </DetailsSection>
           </div>
         ) : null}
       </header>
@@ -172,20 +187,25 @@ function MemoryInspector() {
         <aside className="space-y-4">
           <MemoryFilters value={filters} onChange={setFilters} resultCount={items.length} />
           <ArchivePanel />
-          <div className="space-y-2 rounded-md border border-border bg-surface p-4">
-            <Label htmlFor="model-id" className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-              Proposing model
-            </Label>
-            <Input
-              id="model-id"
-              value={modelId}
-              onChange={(event) => setModelId(event.target.value)}
-              className="bg-background font-mono text-xs"
-            />
-            <p className="text-xs text-muted-foreground">
-              Used when a memory is written as a model candidate. Suffix with <code>:local</code> to mark
-              it as an on-device runtime.
-            </p>
+          <div className="rounded-md border border-border bg-surface p-4">
+            <DetailsSection label="Model settings" hint={modelId}>
+              <Label
+                htmlFor="model-id"
+                className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
+              >
+                Proposing model
+              </Label>
+              <Input
+                id="model-id"
+                value={modelId}
+                onChange={(event) => setModelId(event.target.value)}
+                className="bg-background font-mono text-xs"
+              />
+              <p className="text-xs text-muted-foreground">
+                Used when a memory is written as a model candidate. Suffix with <code>:local</code> to
+                mark it as an on-device runtime.
+              </p>
+            </DetailsSection>
           </div>
         </aside>
 
@@ -193,7 +213,7 @@ function MemoryInspector() {
           <Tabs value={mode} onValueChange={(next) => setMode(next as Mode)}>
             <TabsList>
               <TabsTrigger value="browse">Browse</TabsTrigger>
-              <TabsTrigger value="recall">Recall ranking</TabsTrigger>
+              <TabsTrigger value="recall">Best matches</TabsTrigger>
             </TabsList>
           </Tabs>
           <MemoryList
@@ -210,6 +230,7 @@ function MemoryInspector() {
           {selected ? (
             <MemoryDetail
               record={selected}
+              recall={selectedItem?.recall}
               busy={busy}
               onEdit={() => openEdit(selected)}
               onApprove={(mode) =>

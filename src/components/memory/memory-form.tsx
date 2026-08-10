@@ -1,3 +1,4 @@
+import { DetailsSection } from "@/components/memory/details-section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -117,91 +118,93 @@ export function MemoryForm({
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid gap-1.5">
-          <Label>Type</Label>
-          <Select value={value.type} onValueChange={(next) => set({ type: next as MemoryType })}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MEMORY_TYPES.map((type) => (
-                <SelectItem key={type} value={type}>
-                  {type}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      <DetailsSection label="Advanced options" hint="type, privacy, scope, confidence">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <Label>Type</Label>
+            <Select value={value.type} onValueChange={(next) => set({ type: next as MemoryType })}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {MEMORY_TYPES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {type}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label>Privacy</Label>
+            <Select
+              value={value.visibility}
+              onValueChange={(next) => set({ visibility: next as MemoryVisibility })}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {MEMORY_VISIBILITIES.map((visibility) => (
+                  <SelectItem key={visibility} value={visibility}>
+                    {visibility}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label>Scope</Label>
+            <Select
+              value={value.scopeKind}
+              onValueChange={(next) => set({ scopeKind: next as MemoryScope["kind"] })}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="personal">personal</SelectItem>
+                <SelectItem value="project">project</SelectItem>
+                <SelectItem value="conversation">conversation</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="mem-scope-ref">
+              {value.scopeKind === "conversation" ? "Conversation id" : "Project id"}
+            </Label>
+            <Input
+              id="mem-scope-ref"
+              value={value.scopeRef}
+              disabled={value.scopeKind === "personal"}
+              onChange={(event) => set({ scopeRef: event.target.value })}
+              placeholder={value.scopeKind === "personal" ? "n/a" : "identifier"}
+            />
+          </div>
         </div>
 
-        <div className="grid gap-1.5">
-          <Label>Privacy</Label>
-          <Select
-            value={value.visibility}
-            onValueChange={(next) => set({ visibility: next as MemoryVisibility })}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MEMORY_VISIBILITIES.map((visibility) => (
-                <SelectItem key={visibility} value={visibility}>
-                  {visibility}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="grid gap-1.5">
-          <Label>Scope</Label>
-          <Select
-            value={value.scopeKind}
-            onValueChange={(next) => set({ scopeKind: next as MemoryScope["kind"] })}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="personal">personal</SelectItem>
-              <SelectItem value="project">project</SelectItem>
-              <SelectItem value="conversation">conversation</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="grid gap-1.5">
-          <Label htmlFor="mem-scope-ref">
-            {value.scopeKind === "conversation" ? "Conversation id" : "Project id"}
+        <div className="grid gap-2">
+          <Label>
+            Source confidence{" "}
+            <span className="font-mono text-xs text-muted-foreground">
+              {value.sourceConfidence.toFixed(2)}
+            </span>
           </Label>
-          <Input
-            id="mem-scope-ref"
-            value={value.scopeRef}
-            disabled={value.scopeKind === "personal"}
-            onChange={(event) => set({ scopeRef: event.target.value })}
-            placeholder={value.scopeKind === "personal" ? "n/a" : "identifier"}
+          <Slider
+            value={[value.sourceConfidence]}
+            min={0}
+            max={1}
+            step={0.05}
+            onValueChange={([next]) => set({ sourceConfidence: next ?? 0 })}
           />
+          <p className="text-xs text-muted-foreground">
+            Trust in the claim given its source. Separate from the retrieval score computed at recall.
+          </p>
         </div>
-      </div>
-
-      <div className="grid gap-2">
-        <Label>
-          Source confidence{" "}
-          <span className="font-mono text-xs text-muted-foreground">
-            {value.sourceConfidence.toFixed(2)}
-          </span>
-        </Label>
-        <Slider
-          value={[value.sourceConfidence]}
-          min={0}
-          max={1}
-          step={0.05}
-          onValueChange={([next]) => set({ sourceConfidence: next ?? 0 })}
-        />
-        <p className="text-xs text-muted-foreground">
-          Trust in the claim given its source. Separate from the retrieval score computed at recall.
-        </p>
-      </div>
+      </DetailsSection>
     </div>
   );
 }

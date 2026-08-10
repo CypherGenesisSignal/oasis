@@ -1,13 +1,7 @@
-import { AuthorityBadge, Chip, OriginBadge, StatusBadge, VisibilityBadge } from "@/components/memory/badges";
+import { Chip, StatusBadge } from "@/components/memory/badges";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { MemoryRecord, RecalledMemory } from "@/lib/memory/types";
 import { cn } from "@/lib/utils";
-
-function scopeLabel(record: MemoryRecord): string {
-  if (record.scope.kind === "project") return `project:${record.scope.projectId}`;
-  if (record.scope.kind === "conversation") return `conv:${record.scope.conversationId}`;
-  return "personal";
-}
 
 export function MemoryList({
   items,
@@ -37,31 +31,23 @@ export function MemoryList({
               type="button"
               onClick={() => onSelect(record)}
               className={cn(
-                "w-full space-y-2 px-4 py-3 text-left transition-colors hover:bg-surface-raised",
+                "w-full space-y-1.5 px-4 py-3 text-left transition-colors hover:bg-surface-raised",
                 selectedId === record.id && "bg-surface-raised ring-1 ring-inset ring-primary/40",
               )}
             >
               <div className="flex items-start justify-between gap-3">
                 <span className="font-medium leading-tight">{record.title}</span>
                 {recall ? (
-                  <span className="shrink-0 font-mono text-[11px] text-primary">
-                    {recall.retrievalScore.toFixed(3)}
+                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                    {recall.retrievalScore.toFixed(2)}
                   </span>
                 ) : null}
               </div>
               <p className="line-clamp-2 text-sm text-muted-foreground">{record.content}</p>
               <div className="flex flex-wrap gap-1.5">
                 <StatusBadge status={record.status} />
-                <AuthorityBadge status={record.status} />
                 <Chip>{record.type}</Chip>
-                <Chip>{scopeLabel(record)}</Chip>
-                <VisibilityBadge visibility={record.visibility} />
-                <OriginBadge origin={record.provenance.originating.origin} />
-                {record.revision ? <Chip>rev {record.revision}</Chip> : null}
               </div>
-              {recall ? (
-                <p className="font-mono text-[11px] text-muted-foreground">{recall.explanation.reason}</p>
-              ) : null}
             </button>
           </li>
         ))}
