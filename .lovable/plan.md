@@ -89,9 +89,14 @@ Model confidence is not a third stored field in Phase 1; it enters as the `sourc
 interface MemoryRecord {
   id: MemoryId;
   lineageId: LineageId;
-  revision: number;            // 1-based within the lineage
-  supersedesId?: MemoryId;
-  supersededById?: MemoryId;
+  // authoritative lineage position — assigned only when the record enters the
+  // authoritative chain. Always undefined while status is "pending".
+  revision?: number;           // 1-based within the lineage
+  supersedesId?: MemoryId;     // authoritative link; never set on a pending candidate
+  supersededById?: MemoryId;   // authoritative link; never set on a pending candidate
+
+  // candidate intent — only meaningful while status is "pending"
+  proposedAgainstId?: MemoryId;
 
   title: string;
   content: string;
