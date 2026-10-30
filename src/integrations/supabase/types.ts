@@ -83,6 +83,9 @@ export type Database = {
         Returns: Json
       }
       oasis_snapshot: { Args: { _permission?: string }; Returns: Json }
+      oasis_valid_entry: { Args: { v: Json }; Returns: boolean }
+      oasis_valid_origin: { Args: { v: Json }; Returns: boolean }
+      oasis_valid_record: { Args: { v: Json }; Returns: boolean }
     }
     Enums: {
       [_ in never]: never
