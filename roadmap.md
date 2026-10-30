@@ -1,6 +1,6 @@
 # Oasis Phase II
 
-- [ ] Audit existing capabilities and confirm the shared-storage transition with Joe.
+- [x] Audit existing capabilities and confirm the optional shared-storage transition with Joe; no additional profiles.
 - [ ] Add canonical authorized memory operations reusing the existing core.
 - [ ] Add shared persistent storage, atomic concurrency checks, and explicit local archive migration.
 - [ ] Configure authenticated MCP and browser-local companion actions without external approval privileges.
