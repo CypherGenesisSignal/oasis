@@ -1,5 +1,20 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1793396540689,
+      "tag": "0000_oasis_shared_pools",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1793396844527,
+      "tag": "0001_oasis_validate_persisted_records",
+      "breakpoints": true
+    }
+  ]
 }

@@ -6,6 +6,7 @@ import type { ApprovalIntent, SourceRef } from "./memory-service";
 import { getMemoryService } from "./memory-store";
 import type { LineageId, MemoryId, MemoryQuery } from "./types";
 import type { MemoryDraftInput } from "./validation";
+import { usePoolMode } from "../oasis/pool-mode";
 
 export function useHydrated(): boolean {
   const [hydrated, setHydrated] = useState(false);
@@ -22,59 +23,68 @@ const keys = {
 };
 
 function useReady(): boolean {
+  const mode = usePoolMode();
   const hydrated = useHydrated();
   const [ready, setReady] = useState(false);
   useEffect(() => {
     if (!hydrated) return;
+    setReady(false);
     let cancelled = false;
     getMemoryService()
       .init()
       .then(() => {
         if (!cancelled) setReady(true);
-      });
+      }).catch(() => { if (!cancelled) setReady(false); });
     return () => {
       cancelled = true;
     };
-  }, [hydrated]);
+  }, [hydrated, mode]);
   return ready;
 }
 
 export function useMemories(query: MemoryQuery) {
+  const mode = usePoolMode();
   const ready = useReady();
   return useQuery({
-    queryKey: keys.list(query),
+    queryKey: [...keys.list(query), mode],
     queryFn: () => getMemoryService().search(query),
     enabled: ready,
     initialData: [],
+    refetchInterval: mode === "shared" ? 5000 : false,
   });
 }
 
 export function useRecall(query: MemoryQuery, enabled = true) {
+  const mode = usePoolMode();
   const ready = useReady();
   return useQuery({
-    queryKey: keys.recall(query),
+    queryKey: [...keys.recall(query), mode],
     queryFn: () => getMemoryService().recall(query),
     enabled: ready && enabled,
     initialData: [],
+    refetchInterval: mode === "shared" ? 5000 : false,
   });
 }
 
 export function useLineage(lineageId: LineageId | null) {
+  const mode = usePoolMode();
   const ready = useReady();
   return useQuery({
-    queryKey: keys.lineage(lineageId ?? "none"),
-    queryFn: () => getMemoryService().lineage(lineageId!),
+    queryKey: [...keys.lineage(lineageId ?? "none"), mode],
+    queryFn: () => lineageId ? getMemoryService().lineage(lineageId) : Promise.resolve([]),
     enabled: ready && Boolean(lineageId),
     initialData: [],
   });
 }
 
 export function useMemoryStats() {
+  const mode = usePoolMode();
   const ready = useReady();
   return useQuery({
-    queryKey: keys.stats,
+    queryKey: [...keys.stats, mode],
     queryFn: () => getMemoryService().stats(),
     enabled: ready,
+    refetchInterval: mode === "shared" ? 5000 : false,
   });
 }
 

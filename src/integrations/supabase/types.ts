@@ -14,13 +14,78 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      oasis_client_grants: {
+        Row: {
+          client_id: string
+          created_at: string
+          label: string
+          permissions: string[]
+          pool_id: string
+          revoked: boolean
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          label: string
+          permissions?: string[]
+          pool_id: string
+          revoked?: boolean
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          label?: string
+          permissions?: string[]
+          pool_id?: string
+          revoked?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "oasis_client_grants_pool_id_fkey"
+            columns: ["pool_id"]
+            isOneToOne: false
+            referencedRelation: "oasis_pools"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      oasis_pools: {
+        Row: {
+          id: string
+          owner_id: string
+          records: Json
+          updated_at: string
+          version: number
+        }
+        Insert: {
+          id?: string
+          owner_id: string
+          records?: Json
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          id?: string
+          owner_id?: string
+          records?: Json
+          updated_at?: string
+          version?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      oasis_commit: {
+        Args: { _operation: string; _records: Json; _version: number }
+        Returns: Json
+      }
+      oasis_snapshot: { Args: { _permission?: string }; Returns: Json }
+      oasis_valid_entry: { Args: { v: Json }; Returns: boolean }
+      oasis_valid_origin: { Args: { v: Json }; Returns: boolean }
+      oasis_valid_record: { Args: { v: Json }; Returns: boolean }
     }
     Enums: {
       [_ in never]: never

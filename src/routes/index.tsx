@@ -20,8 +20,15 @@ import { useHydrated, useMemories, useMemoryMutations, useMemoryStats, useRecall
 import { MemoryConflictError } from "@/lib/memory/errors";
 import type { MemoryQuery, MemoryRecord, RecalledMemory } from "@/lib/memory/types";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { IntegrationsPanel } from "@/components/memory/integrations-panel";
+import { usePoolMode, setPoolMode } from "@/lib/oasis/pool-mode";
+import { useSignedIn } from "@/lib/oasis/session";
+import { supabase } from "@/integrations/supabase/client";
+import { useQueryClient } from "@tanstack/react-query";
+import { useWebMCP } from "use-webmcp-tool";
+import { runWebMCPTool } from "@/lib/webmcp-telemetry";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -48,6 +55,9 @@ export const Route = createFileRoute("/")({
 type Mode = "browse" | "recall";
 
 function MemoryInspector() {
+  const poolMode = usePoolMode();
+  const signedIn = useSignedIn();
+  const cache = useQueryClient();
   const hydrated = useHydrated();
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
   const [mode, setMode] = useState<Mode>("browse");
@@ -88,6 +98,22 @@ function MemoryInspector() {
   const selected = selectedItem?.record ?? null;
   const form = useDraftForm();
   const busy = Object.values(mutations).some((m) => m.isPending);
+  useEffect(() => { setSelectedId(null); setDialog(null); }, [poolMode]);
+  useWebMCP({
+    name: "oasis_visible_memories", description: "Read the memories currently shown in the inspector.",
+    enabled: hydrated && !browse.isFetching && !recall.isFetching,
+    annotations: { readOnlyHint: true, untrustedContentHint: true },
+    execute: () => runWebMCPTool("oasis_visible_memories", () => items.length ? items.map(({ record }) => `${record.id}: ${record.title} (${record.status})`).join("\n") : "No memories shown."),
+  });
+  useWebMCP({
+    name: "oasis_select_memory", description: "Select a memory already visible in the inspector.",
+    enabled: hydrated && !busy,
+    inputSchema: { type: "object", properties: { id: { type: "string", description: "ID returned by oasis_visible_memories." } }, required: ["id"] },
+    execute: ({ id }: { id: string }) => runWebMCPTool("oasis_select_memory", () => {
+      if (typeof id !== "string" || !items.some(item => item.record.id === id)) throw new Error("Memory is not visible in the current view.");
+      setSelectedId(id); return "Memory selected.";
+    }),
+  });
 
   function openCreate() {
     form.reset();
@@ -144,11 +170,10 @@ function MemoryInspector() {
             </p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight">Memory Pool Inspector</h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              One shared pool for cloud models, local models and external agents. Everything is stored in
-              this browser; models propose candidates, only you make a memory authoritative.
+              {poolMode === "local" ? "Your local memory pool stays in this browser." : "Your shared memory pool is stored privately in Cloud."} Models propose candidates; only you make a memory authoritative.
             </p>
           </div>
-          <Button onClick={openCreate}>Add memory</Button>
+          <div className="flex gap-2">{signedIn && <Button variant="ghost" onClick={() => void (async () => { await cache.cancelQueries(); cache.clear(); setPoolMode("local"); await supabase.auth.signOut(); })()}>Sign out</Button>}<Button onClick={openCreate}>Add memory</Button></div>
         </div>
 
         {hydrated && stats.data ? (
@@ -189,6 +214,7 @@ function MemoryInspector() {
         <aside className="space-y-4">
           <MemoryFilters value={filters} onChange={setFilters} resultCount={items.length} />
           <ArchivePanel />
+          <IntegrationsPanel signedIn={signedIn} />
           <div className="rounded-md border border-border bg-surface p-4">
             <DetailsSection label="Model settings" hint={modelId}>
               <Label
