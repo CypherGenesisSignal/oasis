@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { saveClient } from "@/lib/oasis/functions";
 import { useServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 export const Route = createFileRoute("/.lovable/oauth/consent")({
   ssr: false,
   validateSearch: (s: Record<string, unknown>) => ({ authorization_id: typeof s["authorization_id"] === "string" ? s["authorization_id"] : "" }),
@@ -30,7 +31,8 @@ function Consent() {
   const save = useServerFn(saveClient);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const client = details && "client" in details ? details.client : null;
+  const parsedClient = z.object({ id: z.string(), name: z.string().optional() }).safeParse(details && "client" in details ? details.client : null);
+  const client = parsedClient.success ? parsedClient.data : null;
   async function decide(approve: boolean) {
     setBusy(true); setError(null);
     try {
