@@ -3,8 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { MemoryService } from "../memory/memory-service";
 import { InMemoryMemoryAdapter } from "../memory/memory-adapter-inmemory";
-import { memoryRecordSchema, memoryDraftSchema, memoryEditSchema } from "../memory/validation";
-import { MEMORY_TYPES, MEMORY_STATUSES, MEMORY_VISIBILITIES } from "../memory/types";
+import { memoryRecordSchema, memoryDraftSchema, memoryEditSchema, parseRecord } from "../memory/validation";
+import { MEMORY_TYPES, MEMORY_STATUSES, MEMORY_VISIBILITIES, type MemoryQuery } from "../memory/types";
 import { authorize, externallyReadable, permissionFor, assertMigrationSafe, OasisError, type Actor, type Operation } from "./protocol";
 
 const snapshotSchema = z.object({ id: z.string(), version: z.number(), records: z.array(memoryRecordSchema), permissions: z.array(z.string()) });
@@ -12,6 +12,10 @@ const idSchema = z.object({ id: z.string().min(1).max(150) }).strict();
 const ownerQuerySchema = z.object({ text: z.string().max(2000).optional(), limit: z.number().int().min(1).max(1000).optional(), types: z.array(z.enum(MEMORY_TYPES)).optional(), statuses: z.array(z.enum(MEMORY_STATUSES)).optional(), visibility: z.array(z.enum(MEMORY_VISIBILITIES)).optional() }).strict();
 
 function jsonValue(value: unknown): Json { return JSON.parse(JSON.stringify(value)) as Json; }
+function cleanQuery(payload: unknown): MemoryQuery {
+  const query = ownerQuerySchema.parse(payload ?? {});
+  return Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined)) as MemoryQuery;
+}
 function databaseError(message: string): never {
   const code = ["FORBIDDEN", "UNAUTHORIZED", "CONCURRENT_MODIFICATION", "CANDIDATE_BASE_STALE", "POOL_NOT_FOUND", "PROVENANCE_NOT_APPEND_ONLY", "IMPORT_COLLISION"].find(c => message.includes(c)) ?? "STORAGE_ERROR";
   throw new OasisError(code, code === "CONCURRENT_MODIFICATION" ? "The pool changed. Refresh and try again." : code, code === "FORBIDDEN" ? 403 : code === "UNAUTHORIZED" ? 401 : 409);
@@ -21,7 +25,8 @@ function databaseError(message: string): never {
 export async function executeShared(db: SupabaseClient<Database>, actor: Actor, operation: Operation, payload: unknown) {
   const { data, error } = await db.rpc("oasis_snapshot", { _permission: permissionFor(operation) });
   if (error) databaseError(error.message);
-  const snapshot = snapshotSchema.parse(data);
+  const parsed = snapshotSchema.parse(data);
+  const snapshot = { ...parsed, records: parsed.records.map(parseRecord) };
   authorize(actor, operation, snapshot.permissions);
   const adapter = new InMemoryMemoryAdapter({ seed: snapshot.records });
   const service = new MemoryService(adapter);
@@ -35,11 +40,11 @@ export async function executeShared(db: SupabaseClient<Database>, actor: Actor, 
   let changed = false;
   switch (operation) {
     case "recall": {
-      const query = ownerQuerySchema.parse(payload ?? {});
+      const query = cleanQuery(payload);
       const hits = await service.recall(actor.clientId ? { ...query, visibility: ["externally-shareable"] } : query);
       result = hits; break;
     }
-    case "search": result = await service.search(ownerQuerySchema.parse(payload ?? {})); break;
+    case "search": result = await service.search(cleanQuery(payload)); break;
     case "get": result = await target(idSchema.parse(payload).id); break;
     case "lineage": {
       const { id } = idSchema.parse(payload);
@@ -62,7 +67,8 @@ export async function executeShared(db: SupabaseClient<Database>, actor: Actor, 
       const input = z.object({ id: z.string(), patch: memoryEditSchema }).strict().parse(payload);
       const base = await target(input.id);
       if (actor.clientId) {
-        result = await service.proposeCandidate({ ...base, ...input.patch }, { kind: "model", modelId: `oauth:${actor.clientId}`, runtime: "unknown" }, { ...source, proposedAgainstId: base.id });
+        const patch = Object.fromEntries(Object.entries(input.patch).filter(([, value]) => value !== undefined));
+        result = await service.proposeCandidate(memoryDraftSchema.parse({ ...base, ...patch }), { kind: "model", modelId: `oauth:${actor.clientId}`, runtime: "unknown" }, { ...source, proposedAgainstId: base.id });
       } else result = await service.updateMemory(input.id, input.patch, source);
       changed = true; break;
     }
@@ -81,7 +87,7 @@ export async function executeShared(db: SupabaseClient<Database>, actor: Actor, 
     case "inspect": case "import": {
       const input = z.object({ archive: z.unknown(), mode: z.enum(["merge", "replace"]).default("merge"), migration: z.boolean().default(false), allowLocalOnly: z.boolean().default(false) }).strict().parse(payload);
       const diff = await service.inspectArchive(input.archive, input.mode);
-      const rawRecords = z.object({ records: z.array(memoryRecordSchema) }).parse(input.archive).records;
+      const rawRecords = z.object({ records: z.array(memoryRecordSchema) }).parse(input.archive).records.map(parseRecord);
       if (input.migration) {
         if (input.mode !== "merge") throw new OasisError("INVALID_MIGRATION", "Migration only merges complete histories.");
         assertMigrationSafe(rawRecords, snapshot.records);
