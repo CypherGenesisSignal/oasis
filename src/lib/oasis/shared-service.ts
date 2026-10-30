@@ -50,7 +50,7 @@ export async function executeShared(db: SupabaseClient<Database>, actor: Actor, 
       const { id } = idSchema.parse(payload);
       if (actor.clientId) {
         const record = await target(id);
-        result = await service.lineage(record.lineageId);
+        result = { recordId: record.id, lineageId: record.lineageId, revision: record.revision ?? null, provenance: record.provenance, revisions: (await service.lineage(record.lineageId)).map(r => ({ id: r.id, status: r.status, revision: r.revision ?? null, createdAt: r.createdAt, updatedAt: r.updatedAt })) };
       } else result = await service.lineage(id);
       break;
     }
@@ -68,7 +68,8 @@ export async function executeShared(db: SupabaseClient<Database>, actor: Actor, 
       const base = await target(input.id);
       if (actor.clientId) {
         const patch = Object.fromEntries(Object.entries(input.patch).filter(([, value]) => value !== undefined));
-        result = await service.proposeCandidate(memoryDraftSchema.parse({ ...base, ...patch }), { kind: "model", modelId: `oauth:${actor.clientId}`, runtime: "unknown" }, { ...source, proposedAgainstId: base.id });
+        if (input.patch.visibility && input.patch.visibility !== "externally-shareable") throw new OasisError("PRIVATE_VISIBILITY", "External revisions must stay externally-shareable.");
+        result = await service.proposeCandidate(memoryDraftSchema.parse({ ...base, ...patch, visibility: "externally-shareable" }), { kind: "model", modelId: `oauth:${actor.clientId}`, runtime: "unknown" }, { ...source, proposedAgainstId: base.id });
       } else result = await service.updateMemory(input.id, input.patch, source);
       changed = true; break;
     }

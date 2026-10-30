@@ -53,5 +53,5 @@ export function IntegrationsPanel({ signedIn }: { signedIn: boolean }) {
 }
 function LabelledAddress() {
   const [copied, setCopied] = useState(false);
-  return <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(new URL("/mcp", window.location.origin).href).then(() => setCopied(true)); }}>{copied ? "Address copied" : "Copy MCP address"}</Button>;
+  return <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(new URL("/mcp", window.location.origin).href).then(() => setCopied(true)).catch(() => toast.error("Could not copy the address.")); }}>{copied ? "Address copied" : "Copy current MCP address"}</Button>;
 }
