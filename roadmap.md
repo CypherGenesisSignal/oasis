@@ -12,7 +12,7 @@
 ## Second analysis: subtle bugs (Dec 2026)
 - [x] Sharing status no longer claims "visible to clients" before the history has loaded or when loading fails.
 - [x] Migration re-run check compares by value, not key order.
-- [x] Share full history leaves updatedAt untouched (pending Joe's confirmation of that choice).
+- [x] Share full history leaves updatedAt untouched (confirmed by Joe).
 - [x] Opening the consent screen no longer creates a pool; own writes no longer trigger a second reload; client-commit checks refuse missing fields directly.
 
 ## Phase II still open
