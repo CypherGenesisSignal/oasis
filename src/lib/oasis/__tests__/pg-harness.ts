@@ -25,11 +25,22 @@ GRANT USAGE ON SCHEMA public TO authenticated, anon;
 export interface Caller { sub: string; clientId?: string }
 export type RpcResult<T> = { data: T; error: null } | { data: null; error: { message: string } };
 
-export async function createDatabase(): Promise<PGlite> {
+export interface DatabaseOptions {
+  /** Load only the first N migration files (to compare against an earlier revision). */
+  migrations?: number;
+  /** Extra SQL to run after the migration files (a change not yet in the folder). */
+  extraSql?: string;
+}
+
+export async function createDatabase(options: DatabaseOptions = {}): Promise<PGlite> {
   const db = new PGlite();
   await db.exec(PLATFORM_STUBS);
   const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith(".sql")).sort();
-  for (const file of files) await db.exec(readFileSync(join(MIGRATIONS, file), "utf8"));
+  for (const file of files.slice(0, options.migrations ?? files.length)) await db.exec(readFileSync(join(MIGRATIONS, file), "utf8"));
+  // OASIS_PENDING_SQL lets a database change be exercised before it is applied.
+  const pending = process.env["OASIS_PENDING_SQL"];
+  if (pending && options.migrations === undefined) await db.exec(readFileSync(pending, "utf8"));
+  if (options.extraSql) await db.exec(options.extraSql);
   return db;
 }
 

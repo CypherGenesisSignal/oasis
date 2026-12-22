@@ -15,3 +15,5 @@
 - Persist shared snapshots with a pool version and compare-and-swap transaction; database permission and mutation guards independently reject forged proposals and stale writes.
 - Treat OAuth client_id as external identity, with owner-managed independent grants; external clients never approve memories or receive owner archive/import privileges.
 - Keep MCP tools in src/lib/mcp and let the SDK generate transport routes; browser-local tools are separate and never expose approval or destructive actions.
+- Test database guards by loading the real migration files into in-process Postgres (PGlite) via src/lib/oasis/__tests__/pg-harness.ts; SQL that is never executed is not a guard.
+- Database functions over the pool snapshot stay set-based (one pass, lookups by key); never scan the pool once per record.

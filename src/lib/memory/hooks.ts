@@ -50,7 +50,6 @@ export function useMemories(query: MemoryQuery) {
     queryFn: () => getMemoryService().search(query),
     enabled: ready,
     initialData: [],
-    refetchInterval: mode === "shared" ? 5000 : false,
   });
 }
 
@@ -59,10 +58,10 @@ export function useRecall(query: MemoryQuery, enabled = true) {
   const ready = useReady();
   return useQuery({
     queryKey: [...keys.recall(query), mode],
-    queryFn: () => getMemoryService().recall(query),
+    // Recall scoring is pure; this caller supplies the clock so recency counts.
+    queryFn: () => getMemoryService().recall({ evaluatedAt: new Date().toISOString(), ...query }),
     enabled: ready && enabled,
     initialData: [],
-    refetchInterval: mode === "shared" ? 5000 : false,
   });
 }
 
@@ -84,7 +83,6 @@ export function useMemoryStats() {
     queryKey: [...keys.stats, mode],
     queryFn: () => getMemoryService().stats(),
     enabled: ready,
-    refetchInterval: mode === "shared" ? 5000 : false,
   });
 }
 
@@ -142,6 +140,11 @@ export function useMemoryMutations() {
     onSuccess: invalidate,
   });
 
+  const share = useMutation({
+    mutationFn: (lineageId: LineageId) => getMemoryService().shareLineage(lineageId),
+    onSuccess: invalidate,
+  });
+
   const purge = useMutation({
     mutationFn: (lineageId: LineageId) => getMemoryService().purgeLineage(lineageId),
     onSuccess: invalidate,
@@ -153,5 +156,5 @@ export function useMemoryMutations() {
     onSuccess: invalidate,
   });
 
-  return { create, propose, update, approve, reject, forget, restore, purge, importArchive };
+  return { create, propose, update, approve, reject, forget, restore, share, purge, importArchive };
 }

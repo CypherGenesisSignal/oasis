@@ -7,6 +7,10 @@ describe("external integration authority", () => {
   it("rejects client self-approval even if an approval grant is supplied", () => {
     expect(() => authorize({ userId: "owner", clientId: "client-a" }, "approve", ["approve"])).toThrow("reserved");
   });
+  it("reserves share-history for the owner whatever the client was granted", () => {
+    expect(() => authorize({ userId: "owner", clientId: "client-a" }, "share", ["read", "propose", "revise", "revoke", "approve"])).toThrow("reserved");
+    expect(() => authorize({ userId: "owner" }, "share", [])).not.toThrow();
+  });
   it("controls read independently from propose", () => {
     expect(() => authorize({ userId: "owner", clientId: "client-a" }, "recall", ["propose"])).toThrow("not granted");
   });

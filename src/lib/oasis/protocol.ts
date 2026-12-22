@@ -10,7 +10,7 @@ export const querySchema = z.object({
 }).strict();
 export const proposalSchema = memoryDraftSchema.strict();
 export const operationSchema = z.object({
-  operation: z.enum(["recall", "search", "get", "lineage", "stats", "propose", "create", "revise", "approve", "reject", "forget", "restore", "purge", "export", "inspect", "import"]),
+  operation: z.enum(["recall", "search", "get", "lineage", "stats", "propose", "create", "revise", "approve", "reject", "forget", "restore", "purge", "export", "inspect", "import", "share"]),
   payload: z.unknown().optional(),
 }).strict();
 export type Operation = z.infer<typeof operationSchema>["operation"];
@@ -20,13 +20,13 @@ export class OasisError extends Error {
 }
 export function permissionFor(operation: Operation): Permission {
   if (["propose"].includes(operation)) return "propose";
-  if (["create", "approve", "reject", "restore", "import"].includes(operation)) return "approve";
+  if (["create", "approve", "reject", "restore", "import", "share"].includes(operation)) return "approve";
   if (operation === "revise") return "revise";
   if (["forget", "purge"].includes(operation)) return "revoke";
   return "read";
 }
 export function authorize(actor: Actor, operation: Operation, grants: readonly string[]) {
-  if (actor.clientId && ["create", "approve", "reject", "restore", "purge", "export", "inspect", "import", "search", "stats"].includes(operation)) {
+  if (actor.clientId && ["create", "approve", "reject", "restore", "purge", "export", "inspect", "import", "search", "stats", "share"].includes(operation)) {
     throw new OasisError("FORBIDDEN", "This operation is reserved for the pool owner.", 403);
   }
   if (actor.clientId && !grants.includes(permissionFor(operation))) throw new OasisError("FORBIDDEN", "Client permission is not granted.", 403);

@@ -153,6 +153,12 @@ export function MemoryForm({
                 ))}
               </SelectContent>
             </Select>
+            {value.visibility === "externally-shareable" ? (
+              <p className="text-xs text-muted-foreground">
+                Connected clients see a memory only when every version in its history is shareable.
+                If an older version is private, use Share full history on the memory afterwards.
+              </p>
+            ) : null}
           </div>
 
           <div className="grid gap-1.5">

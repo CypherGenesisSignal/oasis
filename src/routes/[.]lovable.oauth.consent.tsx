@@ -2,7 +2,8 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { saveClient } from "@/lib/oasis/functions";
+import { listClients, registerClient } from "@/lib/oasis/functions";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 export const Route = createFileRoute("/.lovable/oauth/consent")({
@@ -28,24 +29,36 @@ export const Route = createFileRoute("/.lovable/oauth/consent")({
 function Consent() {
   const details = Route.useLoaderData();
   const { authorization_id } = Route.useSearch();
-  const save = useServerFn(saveClient);
+  const register = useServerFn(registerClient);
+  const list = useServerFn(listClients);
+  const grants = useQuery({ queryKey: ["oasis", "clients"], queryFn: () => list() });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [continueTo, setContinueTo] = useState<string | null>(null);
   const parsedClient = z.object({ id: z.string(), name: z.string().optional() }).safeParse(details && "client" in details ? details.client : null);
   const client = parsedClient.success ? parsedClient.data : null;
   async function decide(approve: boolean) {
     setBusy(true); setError(null);
     try {
-      if (approve) {
-        if (!client) throw new Error("Client details are missing.");
-        await save({ data: { clientId: client.id, label: client.name ?? "External client", permissions: ["read", "propose"], revoked: false } });
-      }
+      if (approve && !client) throw new Error("Client details are missing.");
+      // The connection is decided first. Permissions are only recorded once it has
+      // really been approved, so a failed approval leaves nothing behind.
       const response = approve ? await supabase.auth.oauth.approveAuthorization(authorization_id) : await supabase.auth.oauth.denyAuthorization(authorization_id);
       if (response.error) throw new Error("The connection decision could not be saved. Try again.");
       const target = response.data?.redirect_url;
       if (!target) throw new Error("No return address was provided.");
+      if (approve && client) {
+        try {
+          await register({ data: { clientId: client.id, label: client.name ?? "External client" } });
+        } catch {
+          // Connected, but without permissions it can do nothing. Say so rather than hide it.
+          setContinueTo(target);
+          throw new Error("The client is connected, but its permissions could not be saved, so it cannot read or propose yet. Add it under Authorized clients in Oasis, then continue.");
+        }
+      }
       window.location.href = target;
     } catch (e) { setError(e instanceof Error ? e.message : "Connection failed."); setBusy(false); }
   }
-  return <main className="mx-auto max-w-lg space-y-6 px-6 py-20"><p className="font-mono text-primary">OASIS</p><h1 className="text-2xl font-semibold">Connect {client?.name ?? "a client"} to Oasis</h1><p className="text-muted-foreground">Allow approved shareable memory reads and proposals awaiting your review. This never grants memory approval.</p>{details && "redirect_uri" in details && <p className="break-all text-sm text-muted-foreground">Return address: {details.redirect_uri}</p>}<p className="text-sm">Private and local-only memory stays unavailable to external clients. You can revoke access in Integrations.</p>{error && <p role="alert" className="text-destructive">{error}</p>}<div className="flex gap-3"><Button disabled={busy} onClick={() => void decide(true)}>Allow read and propose</Button><Button disabled={busy} variant="secondary" onClick={() => void decide(false)}>Cancel connection</Button></div></main>;
+  const existing = client ? grants.data?.clients.find(c => c.client_id === client.id) : undefined;
+  return <main className="mx-auto max-w-lg space-y-6 px-6 py-20"><p className="font-mono text-primary">OASIS</p><h1 className="text-2xl font-semibold">Connect {client?.name ?? "a client"} to Oasis</h1><p className="text-muted-foreground">{existing ? `This client already has permissions you set: ${existing.permissions.join(", ") || "none"}. Connecting again keeps them as they are.` : "Allow approved shareable memory reads and proposals awaiting your review."} This never grants memory approval.</p>{existing?.revoked && <p role="status" className="border-l-2 border-status-pending pl-3 text-sm">You revoked this client's access. Connecting it again does not restore access; do that under Authorized clients in Oasis.</p>}{details && "redirect_uri" in details && <p className="break-all text-sm text-muted-foreground">Return address: {details.redirect_uri}</p>}<p className="text-sm">Private and local-only memory stays unavailable to external clients. You can revoke access in Integrations.</p>{error && <p role="alert" className="text-destructive">{error}</p>}{continueTo && <a className="text-sm underline" href={continueTo}>Continue to the client</a>}<div className="flex gap-3"><Button disabled={busy || continueTo !== null} onClick={() => void decide(true)}>{existing ? "Allow connection" : "Allow read and propose"}</Button><Button disabled={busy || continueTo !== null} variant="secondary" onClick={() => void decide(false)}>Cancel connection</Button></div></main>;
 }

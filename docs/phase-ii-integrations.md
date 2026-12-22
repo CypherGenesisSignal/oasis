@@ -2,7 +2,7 @@
 
 ## Status
 
-Implementation is configured, not published. Managed Cloud already existed; OAuth authorization-server support and Google/Lovable sign-in were enabled during Phase II. No profile table or password login was added. Real authenticated shared-pool and external-client end-to-end testing is blocked because this project has no signed-up user. No named client has been connected; do not interpret unit-test transport doubles or manifest extraction as live interoperability.
+Implementation is configured, not published. Managed Cloud already existed; OAuth authorization-server support and Google/Lovable sign-in were enabled during Phase II. No profile table or password login was added. The owner has signed in and written to the shared pool. No named external client has been connected; do not interpret transport doubles, the in-process database tests or manifest extraction as live interoperability.
 
 ## Reused architecture
 
@@ -18,7 +18,7 @@ Shared snapshots and owner-managed OAuth client grants are stored in Cloud. Data
 - `/.lovable/oauth/consent`: consent, deny, login-return preservation.
 - Browser-local companion tools: read currently visible records and select a visible record. They neither approve nor mutate memory.
 
-MCP tools: `oasis_search`, `oasis_get`, `oasis_propose`, `oasis_history`. Search returns only active, externally-shareable memories. History exposes current provenance and revision metadata, not forgotten/unapproved content as approved results. Proposal inputs never accept trusted provenance/status/identity fields. Origin is derived from verified OAuth `client_id`.
+The MCP server identifies itself as `oasis` / Oasis, matching the project name. MCP tools: `oasis_search`, `oasis_get`, `oasis_propose`, `oasis_history`. Search returns only active, externally-shareable memories. History exposes current provenance and revision metadata, not forgotten/unapproved content as approved results. Proposal inputs never accept trusted provenance/status/identity fields. Origin is derived from verified OAuth `client_id`.
 
 Canonical API envelope:
 
@@ -50,7 +50,9 @@ The symbolic origin above is documentation, not a deployed URL. Use the host's O
 
 ## Visibility and migration
 
-Local-only and syncable records are unavailable to external clients. To avoid exposing private older revisions, a lineage is externally visible only when every retained record in that lineage is externally-shareable. Changing only the active revision's label does not expose its private ancestors. There is no automatic relabeling or syncing.
+Local-only and syncable records are unavailable to external clients. To avoid exposing private older revisions, a lineage is externally visible only when every retained record in that lineage is externally-shareable, candidates and rejected candidates included. Changing only the active revision's label does not expose its private ancestors, and because an edit creates a new revision, editing alone can never make a private history shareable.
+
+The owner-only **Share full history** action (operation `share`, in the memory's Sharing section) is the way out: after a warning it marks every record of the lineage externally-shareable and appends an `edited` provenance event to each record it changed. Content, status and revision links are untouched. External clients cannot call it under any grant. Editing the memory back to a private label hides the history again. There is no automatic relabeling or syncing.
 
 In Local pool, export a backup first, then Preview copy to shared pool. Review counts and confirm upload; local-only records need an additional explicit checkbox. IDs, origin, events, statuses and revision links stay unchanged. The local pool remains intact. Migration merges complete histories; conflicting IDs fail instead of overwriting. Refreshing the page returns to local mode intentionally.
 
@@ -69,10 +71,14 @@ References: [ChatGPT custom MCP apps](https://help.openai.com/en/articles/125844
 
 ## Validation and remaining work
 
-- Original 98 tests remain intact; additional authorization, proposal, visibility, migration collision, return-path and shared-facade tests run with the full suite. Transport-double tests are labelled explicitly.
+- 142 tests run with `bunx vitest run`. Transport-double tests are labelled explicitly.
+- Database guards are executed, not assumed: `database-guards.test.ts` loads the project's own migration files into real Postgres (PGlite, in-process) and exercises `oasis_snapshot`, `oasis_commit`, the `oasis_validate_pool` trigger and the row-level security policies, including forged direct calls by a client. The platform's auth schema is stubbed there (caller claims are injected), so the hosted auth service and a real OAuth exchange are still unverified. There is no CI pipeline in this project; the tests run on demand.
 - Browser checks verified local create/read, inspector continuity, sign-in screen, consent-to-sign-in return preservation, and unauthenticated canonical API rejection.
 - MCP manifest extraction advertises four tools. Extraction does not establish hosted availability.
-- Still required: first user sign-in; owner shared create/revise/review/export/import verification; real OAuth allow/deny and provider-failure tests; two independently authorized clients with real persistent read/propose/approval verification; publish and named host connection tests.
-- Storage uses bounded whole-pool snapshots (10,000 records), with pool-wide optimistic concurrency rather than per-lineage throughput. Concurrent writes fail and require refresh/retry; no silent retry or sync conflict resolution.
-- Five-second shared-view polling is used; no realtime guarantee, automatic cloud sync, embeddings, vector search or standalone local daemon.
+- Still required: real OAuth allow/deny and provider-failure tests; two independently authorized clients with real persistent read/propose/approval verification; publish and named host connection tests.
+- Storage uses bounded whole-pool snapshots (10,000 records and 8 MB, whichever comes first; a write past either is refused with `INVALID_RECORDS` or `POOL_TOO_LARGE`), with pool-wide optimistic concurrency rather than per-lineage throughput. Concurrent writes fail and require refresh/retry; no silent retry or sync conflict resolution. The database functions read the pool a fixed number of times per call rather than once per record. Every request still loads and validates the whole pool once; normalized record tables remain the medium-term fix and are not started.
+- The shared view checks the pool's version number every five seconds and reloads memories only when it changed; no realtime guarantee, automatic cloud sync, embeddings, vector search or standalone local daemon.
+- Recall takes its clock from the caller (the browser for the inspector, the server for external clients), so recency affects ranking. Model proposals that state no confidence default to 0.5; the owner's own memories default to 0.9.
+- Consent: the connection is approved first and permissions are recorded after. A client seen for the first time gets read and propose; a client that already has a grant keeps it exactly as the owner left it, including revoked.
+- Known and unchanged: the database does not re-check revision contiguity, symmetric supersede links, cycles, `forgottenAt` coupling or status transitions (the service layer does); the `lineage` operation takes a record ID from clients and a lineage ID from the owner; the client self-read policy on grants never matches, so clients read no grant rows directly (fail-closed).
 - Managed OAuth serves authorization/token/DCR; there is no bespoke token server. Stateless hosting can serve the SDK MCP transport, so no persistent Node daemon is required.

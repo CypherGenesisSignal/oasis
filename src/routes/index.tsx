@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useSharedPoolSync } from "@/lib/oasis/pool-sync";
 import { useHydrated, useMemories, useMemoryMutations, useMemoryStats, useRecall } from "@/lib/memory/hooks";
 import { MemoryConflictError } from "@/lib/memory/errors";
 import type { MemoryQuery, MemoryRecord, RecalledMemory } from "@/lib/memory/types";
@@ -84,6 +85,7 @@ function MemoryInspector() {
   const browse = useMemories(query);
   const recall = useRecall(query, mode === "recall");
   const stats = useMemoryStats();
+  useSharedPoolSync();
   const mutations = useMemoryMutations();
 
   const items = useMemo<Array<{ record: MemoryRecord; recall?: RecalledMemory }>>(
@@ -272,6 +274,12 @@ function MemoryInspector() {
                 void run(() => mutations.forget.mutateAsync(selected.id), "Memory excluded from recall")
               }
               onRestore={() => void run(() => mutations.restore.mutateAsync(selected.id), "Memory restored")}
+              onShareHistory={() =>
+                void run(
+                  () => mutations.share.mutateAsync(selected.lineageId),
+                  "Full history is now shareable with connected clients",
+                )
+              }
               onPurge={() =>
                 void run(async () => {
                   await mutations.purge.mutateAsync(selected.lineageId);

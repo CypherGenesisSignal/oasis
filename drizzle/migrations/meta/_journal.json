@@ -15,6 +15,13 @@
       "when": 1793396844527,
       "tag": "0001_oasis_validate_persisted_records",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797949753342,
+      "tag": "0002_oasis_set_based_guards",
+      "breakpoints": true
     }
   ]
 }

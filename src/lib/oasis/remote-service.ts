@@ -28,6 +28,7 @@ export class RemoteMemoryService extends MemoryService {
   override rejectCandidate(id: string) { return this.call<MemoryRecord>("reject", { id }); }
   override forget(id: string) { return this.call<MemoryRecord>("forget", { id }); }
   override restore(id: string) { return this.call<MemoryRecord>("restore", { id }); }
+  override shareLineage(id: string) { return this.call<MemoryRecord[]>("share", { id }); }
   override async purgeLineage(id: string) { await this.call("purge", { id }); }
   override exportArchive() { return this.call<MemoryArchive>("export"); }
   override inspectArchive(raw: unknown, mode: ImportMode) { return this.call<ImportDiff>("inspect", { archive: raw, mode }); }

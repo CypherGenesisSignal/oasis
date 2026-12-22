@@ -22,6 +22,25 @@ export const listClients = createServerFn({ method: "POST" })
     if (error) throw new Error("Could not load clients.");
     return { poolId: pool.poolId, clients: data ?? [] };
   });
+const registerSchema = z.object({ clientId: z.string().min(1).max(200), label: z.string().min(1).max(120) }).strict();
+/**
+ * Called after the owner approves a connection. A client seen for the first time
+ * gets read and propose. A client that already has a grant keeps it exactly as
+ * the owner left it: narrowed, widened or revoked. Consent never changes it.
+ */
+export const registerClient = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(registerSchema)
+  .handler(async ({ data, context }) => {
+    if (context.claims["client_id"]) throw new OasisError("FORBIDDEN", "Owner access required.", 403);
+    const pool = await executeShared(context.supabase, { userId: context.userId }, "stats", {});
+    const { error } = await context.supabase.from("oasis_client_grants").upsert(
+      { pool_id: pool.poolId, client_id: data.clientId, label: data.label, permissions: ["read", "propose"], revoked: false },
+      { onConflict: "pool_id,client_id", ignoreDuplicates: true },
+    );
+    if (error) throw new Error("Could not save client permissions.");
+    return { saved: true };
+  });
 export const saveClient = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(grantSchema)

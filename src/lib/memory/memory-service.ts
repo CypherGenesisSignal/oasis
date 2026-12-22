@@ -19,6 +19,7 @@ import {
   type RecalledMemory,
 } from "./types";
 import {
+  candidateDraftSchema,
   memoryDraftSchema,
   memoryEditSchema,
   type MemoryDraftInput,
@@ -137,7 +138,7 @@ export class MemoryService {
     origin: MemoryOrigin,
     options: { proposedAgainstId?: MemoryId } & SourceRef = {},
   ): Promise<MemoryRecord> {
-    const draft = memoryDraftSchema.parse(input);
+    const draft = candidateDraftSchema.parse(input);
     const at = this.now();
     const captured = entry(origin, "captured", at, options);
 
@@ -365,6 +366,37 @@ export class MemoryService {
       statusTx({ id, from: "forgotten", to: "active", record }),
     );
     return record;
+  }
+
+  /**
+   * Owner decision: mark every retained record of a lineage externally-shareable.
+   *
+   * External clients only ever see a lineage whose whole history is shareable, so
+   * flipping the active revision alone is not enough. This is deliberately a
+   * separate, explicit action because it exposes older revisions and candidates
+   * too. Content, status and revision links are untouched; each changed record
+   * gets an appended provenance event.
+   */
+  async shareLineage(lineageId: LineageId, source?: SourceRef): Promise<MemoryRecord[]> {
+    const lineage = await this.adapter.lineage(lineageId);
+    if (lineage.length === 0) throw new MemoryNotFoundError(lineageId);
+    const at = this.now();
+    const shared = lineage
+      .filter((record) => record.visibility !== "externally-shareable")
+      .map((record): MemoryRecord => ({
+        ...record,
+        visibility: "externally-shareable",
+        provenance: append(
+          record.provenance,
+          entry({ kind: "user" }, "edited", at, {
+            ...source,
+            note: "Whole history marked externally-shareable by the owner",
+          }),
+        ),
+        updatedAt: at,
+      }));
+    if (shared.length > 0) await this.adapter.mergeAll(shared);
+    return this.adapter.lineage(lineageId);
   }
 
   /** Permanent, irreversible, and always scoped to a whole lineage. */

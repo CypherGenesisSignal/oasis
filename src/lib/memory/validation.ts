@@ -89,6 +89,16 @@ export const memoryDraftSchema = z.object({
   visibility: z.enum(MEMORY_VISIBILITIES).default("local-only"),
 });
 
+/**
+ * Conservative default for anything a model proposes: a candidate that does not
+ * state its own confidence must not look as certain as a memory the user wrote.
+ */
+export const MODEL_DEFAULT_SOURCE_CONFIDENCE = 0.5;
+
+export const candidateDraftSchema = memoryDraftSchema.extend({
+  sourceConfidence: z.number().min(0).max(1).default(MODEL_DEFAULT_SOURCE_CONFIDENCE),
+});
+
 export const memoryEditSchema = memoryDraftSchema.partial().refine(
   (value) => Object.keys(value).length > 0,
   { message: "an edit must change at least one field" },

@@ -12,9 +12,9 @@
   },
   "mcp": {
     "server": {
-      "name": "model-cache-hub",
-      "version": "0.2.0",
-      "title": "Model Cache Hub"
+      "name": "oasis",
+      "version": "0.3.0",
+      "title": "Oasis"
     },
     "tools": [
       {
@@ -174,7 +174,8 @@
               "type": "number",
               "minimum": 0,
               "maximum": 1,
-              "default": 0.9
+              "default": 0.5,
+              "description": "How sure the proposing model is, from 0 to 1."
             },
             "proposedAgainstId": {
               "type": "string",

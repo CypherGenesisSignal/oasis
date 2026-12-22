@@ -23,6 +23,7 @@ export type Database = {
           pool_id: string
           revoked: boolean
         }
+        ComputedFields: never
         Insert: {
           client_id: string
           created_at?: string
@@ -53,21 +54,22 @@ export type Database = {
         Row: {
           id: string
           owner_id: string
-          records: Json
+          records: NonNullable<Json>
           updated_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           id?: string
           owner_id: string
-          records?: Json
+          records?: NonNullable<Json>
           updated_at?: string
           version?: number
         }
         Update: {
           id?: string
           owner_id?: string
-          records?: Json
+          records?: NonNullable<Json>
           updated_at?: string
           version?: number
         }

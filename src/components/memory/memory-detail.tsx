@@ -28,6 +28,7 @@ export function MemoryDetail({
   onReject,
   onForget,
   onRestore,
+  onShareHistory,
   onPurge,
   busy,
 }: {
@@ -38,10 +39,15 @@ export function MemoryDetail({
   onReject: () => void;
   onForget: () => void;
   onRestore: () => void;
+  onShareHistory: () => void;
   onPurge: () => void;
   busy: boolean;
 }) {
   const lineage = useLineage(record.lineageId);
+  // Connected clients see a memory only when every version in its history is shareable.
+  const history = lineage.data.length > 0 ? lineage.data : [record];
+  const privateVersions = history.filter((entry) => entry.visibility !== "externally-shareable").length;
+  const fullyShared = privateVersions === 0;
 
   return (
     <div className="space-y-4 rounded-md border border-border bg-surface p-5">
@@ -209,6 +215,48 @@ export function MemoryDetail({
               </li>
             ))}
           </ol>
+        </DetailsSection>
+
+        <DetailsSection label="Sharing" hint={fullyShared ? "visible to clients" : "private"}>
+          {fullyShared ? (
+            <p className="text-xs text-muted-foreground">
+              Every version in this history is shareable, so connected clients you have authorized
+              can read the approved version.
+            </p>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Connected clients cannot see this memory: {privateVersions} of {history.length}{" "}
+                {history.length === 1 ? "version" : "versions"} in its history {privateVersions === 1 ? "is" : "are"} private.
+                Changing privacy in the editor only affects the new version, so older private
+                versions keep the whole history hidden.
+              </p>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button size="sm" variant="outline" disabled={busy}>
+                    Share full history
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Share this memory's full history?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This marks all {history.length} {history.length === 1 ? "version" : "versions"} as
+                      externally shareable, including older versions and suggestions you have not
+                      approved. Connected clients read the approved version and can see that the
+                      earlier versions exist. Nothing is rewritten; the change is recorded in each
+                      version's provenance. To make it private again you edit the memory, which
+                      hides the history from clients once more.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction onClick={onShareHistory}>Share full history</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </>
+          )}
         </DetailsSection>
 
         <DetailsSection label="Danger zone">

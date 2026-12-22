@@ -134,6 +134,36 @@ describe.each(adapterFactories)("archive handling on the $name adapter", ({ crea
     );
   });
 
+  it("re-importing a pool's own export changes nothing and is not mistaken for a rewrite", async () => {
+    const service = await seeded(create);
+    const archive = clone(await service.exportArchive());
+    const diff = await service.importArchive(archive, "merge");
+    expect(diff).toMatchObject({ added: 0, updated: 0, skipped: archive.records.length });
+  });
+
+  it("refuses an incoming record that rewrites a stored event without shortening the log", async () => {
+    const service = await seeded(create);
+    const archive = clone(await service.exportArchive());
+    const target = archive.records[0]!;
+    target.provenance.events[0] = { ...target.provenance.events[0]!, note: "rewritten" };
+    target.provenance.events.push({ ...target.provenance.events[0]!, action: "edited" });
+
+    const error = await service.importArchive(archive, "merge").catch((e) => e);
+    expect(error).toBeInstanceOf(ImportValidationError);
+    expect(error.problems.map((p: { path: string; message: string }) => `${p.path}: ${p.message}`)).toEqual([
+      `records.${target.id}: incoming provenance rewrites stored events (not append-only)`,
+    ]);
+  });
+
+  it("accepts an incoming record that only appends to the stored event log", async () => {
+    const service = await seeded(create);
+    const archive = clone(await service.exportArchive());
+    const target = archive.records[0]!;
+    target.provenance.events.push({ ...target.provenance.events.at(-1)!, action: "edited", note: "appended" });
+    const diff = await service.importArchive(archive, "merge");
+    expect(diff.updated).toBe(1);
+  });
+
   it("refuses an incoming record whose event log lost entries", async () => {
     const service = await seeded(create);
     const record = (await service.exportArchive()).records.find(

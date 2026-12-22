@@ -6,6 +6,20 @@ import { memoryArchiveSchema } from "./validation";
 
 export type ImportMode = "merge" | "replace";
 
+/**
+ * Compares by value, not by the order keys happen to be written in. A record read
+ * back from a file has its keys in schema order, a stored one in creation order;
+ * they are still the same record.
+ */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === "object" && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : inner,
+  );
+}
+const sameValue = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
+
 export interface ImportDiff {
   mode: ImportMode;
   added: number;
@@ -72,10 +86,7 @@ export function validateArchive(
   for (const record of archive.records) {
     const current = existingById.get(record.id);
     if (!current) continue;
-    if (
-      JSON.stringify(current.provenance.originating) !==
-      JSON.stringify(record.provenance.originating)
-    ) {
+    if (!sameValue(current.provenance.originating, record.provenance.originating)) {
       conflicting += 1;
       problems.push({
         path: `records.${record.id}`,
@@ -87,6 +98,18 @@ export function validateArchive(
       problems.push({
         path: `records.${record.id}`,
         message: "incoming provenance event log is shorter than the stored one (not append-only)",
+      });
+    } else if (
+      current.provenance.events.some(
+        (event, index) => !sameValue(event, record.provenance.events[index]),
+      )
+    ) {
+      // Same or greater length is not enough: every stored event must survive
+      // unchanged, in place. Only appending is allowed.
+      conflicting += 1;
+      problems.push({
+        path: `records.${record.id}`,
+        message: "incoming provenance rewrites stored events (not append-only)",
       });
     }
   }
@@ -125,7 +148,7 @@ function reconcile(
   for (const record of incoming) {
     const current = existingById.get(record.id);
     if (!current) added += 1;
-    else if (JSON.stringify(current) === JSON.stringify(record)) skipped += 1;
+    else if (sameValue(current, record)) skipped += 1;
     else updated += 1;
   }
 
