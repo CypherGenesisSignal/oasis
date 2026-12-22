@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { usePoolMode } from "./pool-mode";
+import { lastOwnWrite, usePoolMode } from "./pool-mode";
 
 /**
  * One cheap check instead of re-downloading the pool on a timer: every write
@@ -25,7 +25,8 @@ export function useSharedPoolSync(): void {
   const current = mode === "shared" ? (version.data ?? null) : null;
   useEffect(() => {
     if (current === null) { seen.current = null; return; }
-    if (seen.current !== null && seen.current !== current) void cache.invalidateQueries({ queryKey: ["memory"] });
+    // A version this tab produced itself was already reloaded when the write finished.
+    if (seen.current !== null && seen.current !== current && current !== lastOwnWrite()) void cache.invalidateQueries({ queryKey: ["memory"] });
     seen.current = current;
   }, [current, cache]);
 }

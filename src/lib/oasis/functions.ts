@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import type { Database } from "@/integrations/supabase/types";
 import { executeShared } from "./shared-service";
 import { operationSchema, OasisError } from "./protocol";
 
@@ -13,14 +14,18 @@ export const sharedOperation = createServerFn({ method: "POST" })
   });
 
 const grantSchema = z.object({ clientId: z.string().min(1).max(200), label: z.string().min(1).max(120), permissions: z.array(z.enum(["read", "propose", "revise", "revoke"])).max(4), revoked: z.boolean() }).strict();
+type GrantRow = Database["public"]["Tables"]["oasis_client_grants"]["Row"];
 export const listClients = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     if (context.claims["client_id"]) throw new OasisError("FORBIDDEN", "Owner access required.", 403);
-    const pool = await executeShared(context.supabase, { userId: context.userId }, "stats", {});
-    const { data, error } = await context.supabase.from("oasis_client_grants").select("*").eq("pool_id", pool.poolId).order("created_at");
+    // Read-only on purpose: looking at the client list must never create a pool.
+    const pool = await context.supabase.from("oasis_pools").select("id").maybeSingle();
+    if (pool.error) throw new Error("Could not load clients.");
+    if (!pool.data) return { poolId: null as string | null, clients: [] as GrantRow[] };
+    const { data, error } = await context.supabase.from("oasis_client_grants").select("*").eq("pool_id", pool.data.id).order("created_at");
     if (error) throw new Error("Could not load clients.");
-    return { poolId: pool.poolId, clients: data ?? [] };
+    return { poolId: pool.data.id as string | null, clients: (data ?? []) as GrantRow[] };
   });
 const registerSchema = z.object({ clientId: z.string().min(1).max(200), label: z.string().min(1).max(120) }).strict();
 /**

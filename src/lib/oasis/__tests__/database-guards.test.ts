@@ -110,6 +110,28 @@ describe("database guards in real Postgres", () => {
     expect(stored?.provenance.events).toHaveLength(1);
   });
 
+  it("rejects a client proposal with a missing field in the commit step itself", async () => {
+    const owner = newOwner();
+    await grant(owner, "writer", ["read", "propose"]);
+    const client = clientOf(owner, "writer");
+    const good = { id: "mem_direct1", lineageId: "lin_direct1", status: "pending", visibility: "externally-shareable", title: "t", content: "c", type: "fact", tags: [], sourceConfidence: 0.5 };
+    const without = (key: keyof typeof good) => Object.fromEntries(Object.entries(good).filter(([k]) => k !== key));
+    const attempt = async (record: unknown) => (await commit(client, (await snapshot(client, "propose")).version, [record], "propose")).error?.message;
+    // A missing field compares as NULL, which must count as a refusal, not a pass.
+    expect(await attempt(without("status"))).toContain("FORBIDDEN");
+    expect(await attempt(without("visibility"))).toContain("FORBIDDEN");
+    for (const key of ["id", "lineageId", "title", "content", "type", "tags", "sourceConfidence"] as const) expect(await attempt(without(key))).toContain("INVALID_RECORD");
+    expect((await snapshot(owner)).records).toHaveLength(0);
+  });
+
+  it("reading the client list does not create a pool, and the version is reported after a write", async () => {
+    const owner = newOwner();
+    expect(await rows(db, owner, "SELECT id FROM public.oasis_pools")).toEqual([]);
+    const written = await run(owner, "create", draft());
+    expect(written.version).toBe(1);
+    expect((await run(owner, "stats")).version).toBe(1);
+  });
+
   it("never lets a client approve, edit an approved record, or act outside its grant by calling the database directly", async () => {
     const owner = newOwner();
     const approved = await create(owner);

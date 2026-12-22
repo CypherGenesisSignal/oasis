@@ -374,8 +374,9 @@ export class MemoryService {
    * External clients only ever see a lineage whose whole history is shareable, so
    * flipping the active revision alone is not enough. This is deliberately a
    * separate, explicit action because it exposes older revisions and candidates
-   * too. Content, status and revision links are untouched; each changed record
-   * gets an appended provenance event.
+   * too. Content, status, revision links and updatedAt are untouched, so sharing
+   * never makes a memory rank as more recent; each changed record gets an
+   * appended provenance event that carries the time of the decision.
    */
   async shareLineage(lineageId: LineageId, source?: SourceRef): Promise<MemoryRecord[]> {
     const lineage = await this.adapter.lineage(lineageId);
@@ -393,7 +394,6 @@ export class MemoryService {
             note: "Whole history marked externally-shareable by the owner",
           }),
         ),
-        updatedAt: at,
       }));
     if (shared.length > 0) await this.adapter.mergeAll(shared);
     return this.adapter.lineage(lineageId);

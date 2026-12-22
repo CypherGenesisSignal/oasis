@@ -45,9 +45,12 @@ export function MemoryDetail({
 }) {
   const lineage = useLineage(record.lineageId);
   // Connected clients see a memory only when every version in its history is shareable.
-  const history = lineage.data.length > 0 ? lineage.data : [record];
+  // Until the loaded history includes this record, its sharing status is not known;
+  // never claim "visible" on a guess.
+  const historyKnown = !lineage.isError && lineage.data.some((entry) => entry.id === record.id);
+  const history = lineage.data;
   const privateVersions = history.filter((entry) => entry.visibility !== "externally-shareable").length;
-  const fullyShared = privateVersions === 0;
+  const fullyShared = historyKnown && privateVersions === 0;
 
   return (
     <div className="space-y-4 rounded-md border border-border bg-surface p-5">
@@ -217,8 +220,14 @@ export function MemoryDetail({
           </ol>
         </DetailsSection>
 
-        <DetailsSection label="Sharing" hint={fullyShared ? "visible to clients" : "private"}>
-          {fullyShared ? (
+        <DetailsSection label="Sharing" hint={!historyKnown ? (lineage.isError ? "unknown" : "checking") : fullyShared ? "visible to clients" : "private"}>
+          {!historyKnown ? (
+            <p className="text-xs text-muted-foreground">
+              {lineage.isError
+                ? "This memory's history could not be loaded, so whether clients can see it is unknown. Reload to check again."
+                : "Checking this memory's history…"}
+            </p>
+          ) : fullyShared ? (
             <p className="text-xs text-muted-foreground">
               Every version in this history is shareable, so connected clients you have authorized
               can read the approved version.

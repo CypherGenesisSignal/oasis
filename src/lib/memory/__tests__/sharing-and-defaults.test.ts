@@ -33,7 +33,8 @@ describe.each(adapterFactories)("sharing and defaults on the $name adapter", ({ 
     expect(after.every((r) => r.visibility === "externally-shareable")).toBe(true);
     for (const record of after) {
       const was = before.find((r) => r.id === record.id)!;
-      expect({ ...record, visibility: was.visibility, updatedAt: was.updatedAt, provenance: was.provenance }).toEqual(was);
+      // updatedAt is included: sharing is not a content change and must not look like one.
+      expect({ ...record, visibility: was.visibility, provenance: was.provenance }).toEqual(was);
       expect(record.provenance.originating).toEqual(was.provenance.originating);
       expect(record.provenance.events.slice(0, was.provenance.events.length)).toEqual(was.provenance.events);
     }
@@ -42,6 +43,16 @@ describe.each(adapterFactories)("sharing and defaults on the $name adapter", ({ 
     expect(after.find((r) => r.id === candidate.id)?.provenance.events).toHaveLength(2);
     expect(after.find((r) => r.id === second.id)).toEqual(before.find((r) => r.id === second.id));
     expect(checkStore((await service.exportArchive()).records)).toEqual([]);
+  });
+
+  it("share-history does not move a memory up in recall", async () => {
+    const service = makeService(await create());
+    const older = await service.createUserMemory(draft({ title: "dark mode older" }));
+    await service.createUserMemory(draft({ title: "dark mode newer" }));
+    const order = async () => (await service.recall({ text: "dark mode", evaluatedAt: "2030-01-01T00:00:00.000Z" })).map((hit) => [hit.record.id, hit.retrievalScore]);
+    const before = await order();
+    await service.shareLineage(older.lineageId);
+    expect(await order()).toEqual(before);
   });
 
   it("share-history leaves other histories alone and rejects an unknown one", async () => {

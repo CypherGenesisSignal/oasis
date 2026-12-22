@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { memoryDraftSchema } from "../memory/validation";
 import type { MemoryRecord } from "../memory/types";
+import { sameValue } from "../memory/archive";
 
 export const permissions = ["read", "propose", "approve", "revise", "revoke"] as const;
 export type Permission = (typeof permissions)[number];
@@ -38,7 +39,8 @@ export function assertMigrationSafe(incoming: MemoryRecord[], existing: MemoryRe
   const stored = new Map(existing.map(r => [r.id, r]));
   for (const record of incoming) {
     const current = stored.get(record.id);
-    if (current && JSON.stringify(current) !== JSON.stringify(record)) {
+    // Compared by value: the database stores keys in a different order than the browser.
+    if (current && !sameValue(current, record)) {
       throw new OasisError("IMPORT_COLLISION", "A stored record with this ID differs; migration cannot overwrite it.", 409);
     }
   }

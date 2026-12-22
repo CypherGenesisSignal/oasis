@@ -18,7 +18,7 @@ function canonical(value: unknown): string {
       : inner,
   );
 }
-const sameValue = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
+export const sameValue = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 
 export interface ImportDiff {
   mode: ImportMode;

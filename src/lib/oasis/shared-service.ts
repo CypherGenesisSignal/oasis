@@ -25,7 +25,7 @@ const ownerQuerySchema = z.object({
   evaluatedAt: z.string().max(40).refine((value) => !Number.isNaN(Date.parse(value)), { message: "must be an ISO date string" }).optional(),
 }).strict();
 /** After a commit only the touched record is re-read; the pool was validated on the way in. */
-const committedSchema = z.object({ records: z.array(z.object({ id: z.string() }).passthrough()) });
+const committedSchema = z.object({ version: z.number(), records: z.array(z.object({ id: z.string() }).passthrough()) });
 
 function jsonValue(value: unknown): Json { return JSON.parse(JSON.stringify(value)) as Json; }
 function cleanQuery(payload: unknown): MemoryQuery {
@@ -76,6 +76,7 @@ export async function executeShared(db: SupabaseClient<Database>, actor: Actor, 
   };
   let result: unknown;
   let changed = false;
+  let version = snapshot.version;
   switch (operation) {
     case "recall": {
       const query = cleanQuery(payload);
@@ -144,11 +145,13 @@ export async function executeShared(db: SupabaseClient<Database>, actor: Actor, 
     const archive = await service.exportArchive();
     const committed = await db.rpc("oasis_commit", { _version: snapshot.version, _records: jsonValue(archive.records), _operation: operation });
     if (committed.error) databaseError(committed.error.message);
+    const after = committedSchema.parse(committed.data);
+    version = after.version;
     if (result && typeof result === "object" && "id" in result) {
       // Database normalizes trusted external attribution and timestamps.
-      const stored = committedSchema.parse(committed.data).records.find(r => r.id === (result as { id: string }).id);
+      const stored = after.records.find(r => r.id === (result as { id: string }).id);
       if (stored) result = parseRecord(stored);
     }
   }
-  return { poolId: snapshot.id, result: jsonValue(result ?? null) };
+  return { poolId: snapshot.id, version, result: jsonValue(result ?? null) };
 }

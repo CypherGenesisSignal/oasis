@@ -2,6 +2,9 @@ import { MemoryService, type ApprovalIntent, type SourceRef } from "../memory/me
 import { InMemoryMemoryAdapter } from "../memory/memory-adapter-inmemory";
 import { sharedOperation } from "./functions";
 import type { Operation } from "./protocol";
+import { noteOwnWrite } from "./pool-mode";
+
+const WRITES: ReadonlySet<Operation> = new Set(["propose", "create", "revise", "approve", "reject", "forget", "restore", "share", "purge", "import"]);
 import type { MemoryRecord, MemoryOrigin, MemoryQuery, MemoryStats, RecalledMemory, MemoryArchive } from "../memory/types";
 import type { MemoryDraftInput } from "../memory/validation";
 import type { ImportMode, ImportDiff } from "../memory/archive";
@@ -11,6 +14,7 @@ export class RemoteMemoryService extends MemoryService {
   constructor() { super(new InMemoryMemoryAdapter()); }
   private async call<T>(operation: Operation, payload?: unknown): Promise<T> {
     const response = await sharedOperation({ data: { operation, ...(payload !== undefined ? { payload } : {}) } });
+    if (WRITES.has(operation)) noteOwnWrite(response.version);
     return response.result as T;
   }
   override async init() { await this.call("stats", {}); }

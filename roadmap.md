@@ -9,6 +9,12 @@
 - Deferred, not started: normalized record tables instead of one snapshot row per pool (the analysis rated it medium term; it replaces the snapshot/compare-and-swap design, so it needs Joe's go-ahead).
 - Not done from the analysis's lower-priority notes: extra database-side invariant checks, lineage ID overloading, import preview in the local archive panel, side-by-side candidate comparison.
 
+## Second analysis: subtle bugs (Dec 2026)
+- [x] Sharing status no longer claims "visible to clients" before the history has loaded or when loading fails.
+- [x] Migration re-run check compares by value, not key order.
+- [x] Share full history leaves updatedAt untouched (pending Joe's confirmation of that choice).
+- [x] Opening the consent screen no longer creates a pool; own writes no longer trigger a second reload; client-commit checks refuse missing fields directly.
+
 ## Phase II still open
 - [ ] Test a second, independently authorized client and cross-client governance (needs a real external client connected to a published app).
 - [ ] Document client setup against a real connected client.

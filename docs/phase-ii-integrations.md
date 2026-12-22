@@ -26,7 +26,7 @@ Canonical API envelope:
 {"operation":"recall","payload":{"text":"preferences","limit":20}}
 ```
 
-Success: `{ "ok": true, "poolId": "...", "result": ... }`. Failure: `{ "ok": false, "error": { "code": "...", "message": "..." } }`. Authorization must come from the OAuth flow; never copy browser session tokens as an integration mechanism.
+Success: `{ "ok": true, "poolId": "...", "version": 12, "result": ... }` (`version` is the pool version after the call). Failure: `{ "ok": false, "error": { "code": "...", "message": "..." } }`. Authorization must come from the OAuth flow; never copy browser session tokens as an integration mechanism.
 
 External API operations: recall, get, lineage, propose, revise, forget. Independent read/propose/revise/revoke grants apply. External revise creates a pending replacement proposal, not an authoritative edit. External forget requires an explicit revoke grant. Approval, rejection, authoritative creation, restore, purge, full archive operations and client administration remain owner-only. The MCP catalog intentionally omits destructive and authority-bearing operations.
 

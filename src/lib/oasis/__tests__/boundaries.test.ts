@@ -36,6 +36,15 @@ describe("external integration authority", () => {
     const service = makeService(new InMemoryMemoryAdapter());
     expect(externallyReadable(await service.createUserMemory(draft()))).toBe(false);
   });
+  it("migration accepts an identical record whose keys are stored in a different order", async () => {
+    const service = makeService(new InMemoryMemoryAdapter());
+    const record = await service.createUserMemory(draft());
+    const reorder = (value: unknown): unknown => Array.isArray(value) ? value.map(reorder)
+      : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, reorder(v)])) : value;
+    const stored = reorder(record) as typeof record;
+    expect(JSON.stringify(stored)).not.toBe(JSON.stringify(record));
+    expect(() => assertMigrationSafe([record], [stored])).not.toThrow();
+  });
   it("migration rejects conflicting same-ID history", async () => {
     const service = makeService(new InMemoryMemoryAdapter());
     const record = await service.createUserMemory(draft());
