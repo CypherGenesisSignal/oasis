@@ -23,3 +23,7 @@ npm run dev
 - TypeScript
 - React
 - Tailwind CSS
+
+## License
+
+Oasis is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full text.
