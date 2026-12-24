@@ -1,5 +1,7 @@
 {
-  "name": "tanstack_start_ts",
+  "name": "oasis",
+  "version": "0.3.0",
+  "description": "Local-first memory pool for people, models, and agents, with an inspector for searching, curating, and preserving provenance.",
   "private": true,
   "sideEffects": false,
   "type": "module",
