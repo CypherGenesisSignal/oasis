@@ -18,3 +18,8 @@
 ## Phase II still open
 - [ ] Test a second, independently authorized client and cross-client governance (needs a real external client connected to a published app).
 - [ ] Document client setup against a real connected client.
+
+## Repository and Zenodo release
+- [x] Prepare and inspect clean source contents for the Apache-2.0 archive.
+- [ ] Connect GitHub sync (Joe must connect it in Project settings → Git).
+- [ ] Finalize citation and Zenodo metadata (waiting for the author and affiliation answer).
