@@ -5,7 +5,8 @@
   "creators": [
     {
       "name": "Kasper, Joe",
-      "affiliation": "ZeroGrey Ops (Independent Researcher)"
+      "affiliation": "ZeroGrey Ops (Independent Researcher)",
+      "orcid": "0009-0002-5200-4807"
     }
   ],
   "description": "Oasis is a local-first memory pool for people, models, and agents. It provides an inspector for searching and curating memories, preserves provenance and revision histories, and supports optional authenticated shared pools through a canonical memory API and an MCP adapter.",

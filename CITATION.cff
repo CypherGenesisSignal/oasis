@@ -7,6 +7,7 @@ authors:
   - given-names: "Joe"
     family-names: "Kasper"
     affiliation: "ZeroGrey Ops (Independent Researcher)"
+    orcid: "https://orcid.org/0009-0002-5200-4807"
 license: "Apache-2.0"
 abstract: >-
   Oasis is a local-first memory pool for people, models, and agents.
