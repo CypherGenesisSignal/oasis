@@ -22,4 +22,5 @@
 ## Repository and Zenodo release
 - [x] Prepare and inspect clean source contents for the Apache-2.0 archive.
 - [ ] Connect GitHub sync (Joe must connect it in Project settings → Git).
-- [ ] Finalize citation and Zenodo metadata (waiting for the author and affiliation answer).
+- [x] Add citation and Zenodo metadata using Joe's confirmed author and affiliation.
+- [ ] Publish the repository release and Zenodo record, then add their verified URL and DOI (requires repository connection and Joe's publication approval).

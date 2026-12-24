@@ -1,0 +1,15 @@
+cff-version: "1.2.0"
+message: "If you use Oasis, please cite it using the metadata in this file."
+type: software
+title: "Oasis"
+version: "0.3.0"
+authors:
+  - given-names: "Joe"
+    family-names: "Kasper"
+    affiliation: "ZeroGrey Ops (Independent Researcher)"
+license: "Apache-2.0"
+abstract: >-
+  Oasis is a local-first memory pool for people, models, and agents.
+  It provides an inspector for searching and curating memories, preserves
+  provenance and revision histories, and supports optional authenticated
+  shared pools through a canonical memory API and an MCP adapter.

@@ -27,3 +27,13 @@ npm run dev
 ## License
 
 Oasis is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full text.
+
+Copyright 2026 Joe Kasper
+
+## Citation and Zenodo metadata
+
+Author: Joe Kasper. Affiliation: ZeroGrey Ops (Independent Researcher).
+
+Use [CITATION.cff](CITATION.cff) to cite Oasis. [.zenodo.json](.zenodo.json) contains the metadata for archiving a software release on Zenodo. When both files are present, Zenodo uses `.zenodo.json` for release archiving; keep the two files consistent. See [Zenodo's metadata documentation](https://help.zenodo.org/docs/vcs/describe-software/).
+
+No DOI, repository URL, or release date is recorded yet. Add the verified values when the repository and Zenodo record exist.
