@@ -90,3 +90,10 @@ References: [ChatGPT custom MCP apps](https://help.openai.com/en/articles/125844
 - Consent: the connection is approved first and permissions are recorded after. A client seen for the first time gets read and propose; a client that already has a grant keeps it exactly as the owner left it, including revoked.
 - Known and unchanged: the database does not re-check revision contiguity, symmetric supersede links, cycles, `forgottenAt` coupling or status transitions (the service layer does); the `lineage` operation takes a record ID from clients and a lineage ID from the owner; the client self-read policy on grants never matches, so clients read no grant rows directly (fail-closed).
 - Managed OAuth serves authorization/token/DCR; there is no bespoke token server. Stateless hosting can serve the SDK MCP transport, so no persistent Node daemon is required.
+## Recall ranking
+
+Local, shared, API and MCP recall use the same deterministic, read-only lexical ranking. Case, punctuation and spacing are normalized for exact full-title matching, retaining articles in the name. An exact title receives a query-sized bonus greater than the maximum non-exact field score plus secondary factors, guaranteeing priority without adding fields to the recall contract.
+
+General matches ignore a conservative list of common English filler words. Each distinct query term earns credit at most once per field (title, content, tags, type, scope); prefix matching remains supported. Repeated words in either a query or a memory do not increase credit. A filler-only query matches only an exact full title; a blank query retains recency/confidence browsing. Browse text filters use the same matching rules.
+
+Explanations report Exact title match and distinct term counts per field, followed by source confidence and recency as secondary factors. Scores are relative weights, not probabilities of correctness; source confidence is not retrieval confidence. Existing timestamp/lineage/ID tie-breakers, filters, lifecycle eligibility, and stored records are unchanged.

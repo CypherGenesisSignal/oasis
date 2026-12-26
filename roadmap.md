@@ -1,5 +1,9 @@
 # Oasis
 
+## Recall ranking
+- [x] Prioritize exact titles, ignore filler words, cap repeated-term credit, and explain scores clearly.
+- [x] Add 12 ranking regressions across both adapters; all 172 tests pass, typecheck is clean, and browser search confirms exact-title priority and readable explanations.
+
 ## Shared pool AI summary
 - [x] Add an owner-triggered AI Gateway summary of recently approved shareable memories, saved as a pending candidate.
 - [x] Verify source selection, approval governance, AI completion handling, and the Shared pool interface (160 tests; signed-in browser generated and saved a candidate from two approved memories).

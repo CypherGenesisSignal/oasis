@@ -152,6 +152,11 @@ export function MemoryDetail({
         {recall ? (
           <DetailsSection label="Why this ranked" hint={recall.retrievalScore.toFixed(3)}>
             <p className="text-xs text-muted-foreground">{recall.explanation.reason}</p>
+            <p className="text-xs text-muted-foreground">
+              This is a relative ranking score, not a probability of correctness. Exact full titles
+              take priority. Common English filler words earn no general-match points, and each
+              distinct term counts once per field. Source confidence describes the source, not the match.
+            </p>
             <dl className="space-y-1 font-mono text-[11px] text-muted-foreground">
               <div className="flex items-center justify-between gap-2">
                 <dt className="uppercase tracking-wider">matched on</dt>

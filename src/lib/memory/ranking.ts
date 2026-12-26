@@ -21,6 +21,27 @@ export const FIELD_WEIGHTS = {
 
 const RECENCY_HALF_LIFE_DAYS = 30;
 
+// Filler words are ignored only for general matching, never for full titles.
+const STOP_WORDS = new Set([
+  "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at", "by", "for",
+  "with", "from", "as", "is", "are", "was", "were", "be", "been", "being", "it",
+  "its", "this", "that", "these", "those", "if", "then", "than", "so", "into",
+]);
+
+function searchTerms(text: string): string[] {
+  return [...new Set(tokenize(text).filter((term) => !STOP_WORDS.has(term)))];
+}
+
+function normalizedTitle(text: string): string {
+  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
+}
+
+// Exceeds all possible non-exact field contributions plus confidence/recency.
+function exactTitleWeight(terms: string[]): number {
+  return terms.length * (FIELD_WEIGHTS.title + FIELD_WEIGHTS.content +
+    FIELD_WEIGHTS.tag + FIELD_WEIGHTS.type + FIELD_WEIGHTS.scope) + 2;
+}
+
 export function tokenize(value: string): string[] {
   return value
     .toLowerCase()
@@ -36,9 +57,8 @@ function countMatches(tokens: string[], terms: string[]): { hits: number; matche
   const matched: string[] = [];
   let hits = 0;
   for (const term of terms) {
-    const count = tokens.filter((token) => token === term || token.startsWith(term)).length;
-    if (count > 0) {
-      hits += count;
+    if (tokens.some((token) => token === term || token.startsWith(term))) {
+      hits += 1;
       matched.push(term);
     }
   }
@@ -67,8 +87,8 @@ export function matchesFilters(record: MemoryRecord, query: MemoryQuery): boolea
     if (!query.tags.every((tag) => tags.includes(tag.toLowerCase()))) return false;
   }
   if (query.text && query.text.trim().length > 0) {
-    const terms = tokenize(query.text);
-    if (terms.length > 0 && scoreRecord(record, terms, 0).lexical === 0) return false;
+    const terms = searchTerms(query.text);
+    if (scoreRecord(record, terms, query.text).lexical === 0) return false;
   }
   return true;
 }
@@ -77,17 +97,24 @@ interface RawScore {
   lexical: number;
   matchedOn: RecallMatchField[];
   matchedTerms: string[];
+  fieldHits: Partial<Record<RecallMatchField, number>>;
+  exactTitle: boolean;
+  exactTitleBonus: number;
 }
 
-function scoreRecord(record: MemoryRecord, terms: string[], _unused: number): RawScore {
+function scoreRecord(record: MemoryRecord, terms: string[], text: string): RawScore {
   const matchedOn: RecallMatchField[] = [];
   const matchedTerms = new Set<string>();
-  let lexical = 0;
+  const fieldHits: Partial<Record<RecallMatchField, number>> = {};
+  const normalized = normalizedTitle(text);
+  const exactTitle = normalized.length > 0 && normalizedTitle(record.title) === normalized;
+  let lexical = exactTitle ? exactTitleWeight(terms) : 0;
 
   const title = countMatches(tokenize(record.title), terms);
   if (title.hits > 0) {
     lexical += title.hits * FIELD_WEIGHTS.title;
     matchedOn.push("title");
+    fieldHits.title = title.hits;
     title.matched.forEach((t) => matchedTerms.add(t));
   }
 
@@ -95,6 +122,7 @@ function scoreRecord(record: MemoryRecord, terms: string[], _unused: number): Ra
   if (content.hits > 0) {
     lexical += content.hits * FIELD_WEIGHTS.content;
     matchedOn.push("content");
+    fieldHits.content = content.hits;
     content.matched.forEach((t) => matchedTerms.add(t));
   }
 
@@ -102,6 +130,7 @@ function scoreRecord(record: MemoryRecord, terms: string[], _unused: number): Ra
   if (tag.hits > 0) {
     lexical += tag.hits * FIELD_WEIGHTS.tag;
     matchedOn.push("tag");
+    fieldHits.tag = tag.hits;
     tag.matched.forEach((t) => matchedTerms.add(t));
   }
 
@@ -109,6 +138,7 @@ function scoreRecord(record: MemoryRecord, terms: string[], _unused: number): Ra
   if (type.hits > 0) {
     lexical += type.hits * FIELD_WEIGHTS.type;
     matchedOn.push("type");
+    fieldHits.type = type.hits;
     type.matched.forEach((t) => matchedTerms.add(t));
   }
 
@@ -121,10 +151,16 @@ function scoreRecord(record: MemoryRecord, terms: string[], _unused: number): Ra
   if (scope.hits > 0) {
     lexical += scope.hits * FIELD_WEIGHTS.scope;
     matchedOn.push("scope");
+    fieldHits.scope = scope.hits;
     scope.matched.forEach((t) => matchedTerms.add(t));
   }
 
+  if (exactTitle && !matchedOn.includes("title")) matchedOn.unshift("title");
+
   return {
+    exactTitle,
+    exactTitleBonus: exactTitle ? exactTitleWeight(terms) : 0,
+    fieldHits,
     lexical: round(lexical),
     matchedOn,
     matchedTerms: [...matchedTerms].sort(),
@@ -146,21 +182,20 @@ function explain(
 ): RecallExplanation {
   const parts: string[] = [];
   if (hasQueryText) {
-    parts.push(
-      raw.matchedOn.length > 0
-        ? `matched ${raw.matchedTerms.join(", ")} in ${raw.matchedOn.join(", ")}`
-        : "no lexical match",
-    );
+    if (raw.exactTitle) parts.push("Exact title match");
+    for (const field of raw.matchedOn) {
+      const hits = raw.fieldHits[field];
+      if (hits) parts.push(`${hits} search ${hits === 1 ? "term" : "terms"} matched in ${field === "tag" ? "tags" : field}`);
+    }
   } else {
     parts.push("no query text — ranked by recency and source confidence");
   }
-  parts.push(`source confidence ${record.sourceConfidence.toFixed(2)}`);
-  parts.push(`recency factor ${recency.toFixed(2)}`);
+  parts.push(`${hasQueryText ? "Secondary factors: " : ""}source confidence ${record.sourceConfidence.toFixed(2)}, recency factor ${recency.toFixed(2)}`);
 
   return {
     matchedOn: raw.matchedOn,
     matchedTerms: raw.matchedTerms,
-    fieldWeights: { ...FIELD_WEIGHTS },
+    fieldWeights: { ...FIELD_WEIGHTS, ...(raw.exactTitle ? { exactTitle: raw.exactTitleBonus } : {}) },
     reason: parts.join("; "),
   };
 }
@@ -190,8 +225,8 @@ export function compareRecords(a: MemoryRecord, b: MemoryRecord): number {
  */
 export function rankRecall(records: MemoryRecord[], query: MemoryQuery): RecalledMemory[] {
   const evaluatedAt = Date.parse(query.evaluatedAt ?? "1970-01-01T00:00:00.000Z");
-  const terms = query.text ? tokenize(query.text) : [];
-  const hasQueryText = terms.length > 0;
+  const terms = searchTerms(query.text ?? "");
+  const hasQueryText = Boolean(query.text?.trim());
 
   const recallQuery: MemoryQuery = { ...query, statuses: ["active"] };
 
@@ -201,8 +236,8 @@ export function rankRecall(records: MemoryRecord[], query: MemoryQuery): Recalle
     if (!matchesFilters(record, recallQuery)) continue;
 
     const raw = hasQueryText
-      ? scoreRecord(record, terms, 0)
-      : { lexical: 0, matchedOn: [] as RecallMatchField[], matchedTerms: [] as string[] };
+      ? scoreRecord(record, terms, query.text ?? "")
+      : { lexical: 0, matchedOn: [] as RecallMatchField[], matchedTerms: [] as string[], fieldHits: {}, exactTitle: false, exactTitleBonus: 0 };
     if (hasQueryText && raw.lexical === 0) continue;
 
     const recency = recencyTerm(record, evaluatedAt);

@@ -23,7 +23,7 @@ describe.each(adapterFactories)("recall determinism on the $name adapter", ({ cr
     expect(first.map((r) => r.record.title)).toEqual(["Dark palette", "Dark mode"]);
     expect(first[0]!.explanation.matchedOn).toContain("title");
     expect(first[0]!.explanation.matchedTerms).toEqual(["dark"]);
-    expect(first[0]!.explanation.reason).toContain("matched dark");
+    expect(first[0]!.explanation.reason).toContain("1 search term matched in title");
   });
 
   it("breaks ties by a total, stable cascade", async () => {
