@@ -6,6 +6,7 @@ import { listClients, registerClient } from "@/lib/oasis/functions";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { resolveConsent } from "@/lib/oasis/consent";
 export const Route = createFileRoute("/.lovable/oauth/consent")({
   ssr: false,
   validateSearch: (s: Record<string, unknown>) => ({ authorization_id: typeof s["authorization_id"] === "string" ? s["authorization_id"] : "" }),
@@ -41,20 +42,23 @@ function Consent() {
     setBusy(true); setError(null);
     try {
       if (approve && !client) throw new Error("Client details are missing.");
-      // The connection is decided first. Permissions are only recorded once it has
-      // really been approved, so a failed approval leaves nothing behind.
-      const response = approve ? await supabase.auth.oauth.approveAuthorization(authorization_id) : await supabase.auth.oauth.denyAuthorization(authorization_id);
-      if (response.error) throw new Error("The connection decision could not be saved. Try again.");
-      const target = response.data?.redirect_url;
-      if (!target) throw new Error("No return address was provided.");
-      if (approve && client) {
-        try {
-          await register({ data: { clientId: client.id, label: client.name ?? "External client" } });
-        } catch {
-          // Connected, but without permissions it can do nothing. Say so rather than hide it.
-          setContinueTo(target);
-          throw new Error("The client is connected, but its permissions could not be saved, so it cannot read or propose yet. Add it under Authorized clients in Oasis, then continue.");
-        }
+      // The connection is decided first, without leaving the page: the auth library
+      // would otherwise navigate away on success and cancel the permission save.
+      const outcome = await resolveConsent(approve, {
+        decide: async (ok) => {
+          const response = ok ? await supabase.auth.oauth.approveAuthorization(authorization_id, { skipBrowserRedirect: true }) : await supabase.auth.oauth.denyAuthorization(authorization_id, { skipBrowserRedirect: true });
+          if (response.error) throw new Error("The connection decision could not be saved. Try again.");
+          const url = response.data?.redirect_url;
+          if (!url) throw new Error("No return address was provided.");
+          return url;
+        },
+        saveGrant: async () => { if (client) await register({ data: { clientId: client.id, label: client.name ?? "External client" } }); },
+      });
+      const target = outcome.target;
+      if (outcome.status === "grant-failed") {
+        // Connected, but without permissions it can do nothing. Say so rather than hide it.
+        setContinueTo(target);
+        throw new Error("The client is connected, but its permissions could not be saved, so it cannot read or propose yet. Add it under Authorized clients in Oasis, then continue.");
       }
       window.location.href = target;
     } catch (e) { setError(e instanceof Error ? e.message : "Connection failed."); setBusy(false); }
