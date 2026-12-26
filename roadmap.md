@@ -1,5 +1,9 @@
 # Oasis
 
+## Shared pool AI summary
+- [x] Add an owner-triggered AI Gateway summary of recently approved shareable memories, saved as a pending candidate.
+- [x] Verify source selection, approval governance, AI completion handling, and the Shared pool interface (160 tests; signed-in browser generated and saved a candidate from two approved memories).
+
 ## Independent analysis follow-up (Dec 2026)
 - [x] Quick correctness fixes: recall recency clock and full query filters, archive event-prefix check, lower model proposal confidence default, consent ordering and grant preservation, database error mapping.
 - [x] Owner-only Share full history action with a warning.

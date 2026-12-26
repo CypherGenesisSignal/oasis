@@ -50,6 +50,14 @@ The symbolic origin above is documentation, not a deployed URL. Use the host's O
 
 ## Visibility and migration
 
+### AI Gateway summaries in the Shared pool
+
+The owner can choose **Generate summary candidate** in the Shared pool view. Generation is user-triggered, uses workspace AI credits through `@lovable.dev/ai-gateway` with `openai/gpt-6-astra`, and never runs from page loads, polling or MCP requests. The server authenticates the owner and rejects OAuth client identities before inference.
+
+Sources are active memories explicitly approved within the last seven days, with every retained record of their lineage externally-shareable. Local, private, pending, forgotten, rejected and superseded memories are excluded, as are earlier generated summaries. Selection is newest-first with stable ID ties, capped at 20 records and 60,000 input characters without truncating individual memories. The result reports selected and eligible counts. These are initial feature defaults, not a change to memory recall or pool limits.
+
+Only a completed, non-refused AI response can be saved. Sources are rechecked after inference; changed sources prevent saving. The existing shared MemoryService saves a new pending summary with model provenance, confidence 0.5, and source IDs in its content. It does not rewrite source memories, approve itself or change any local data. Review it through the usual candidate approval workflow. Generation failures are shown without an application-level retry loop; an uncertain request may already have been billed.
+
 Local-only and syncable records are unavailable to external clients. To avoid exposing private older revisions, a lineage is externally visible only when every retained record in that lineage is externally-shareable, candidates and rejected candidates included. Changing only the active revision's label does not expose its private ancestors, and because an edit creates a new revision, editing alone can never make a private history shareable.
 
 The owner-only **Share full history** action (operation `share`, in the memory's Sharing section) is the way out: after a warning it marks every record of the lineage externally-shareable and appends an `edited` provenance event to each record it changed. Content, status and revision links are untouched. External clients cannot call it under any grant. Editing the memory back to a private label hides the history again. There is no automatic relabeling or syncing.

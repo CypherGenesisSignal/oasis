@@ -24,6 +24,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { IntegrationsPanel } from "@/components/memory/integrations-panel";
+import { SharedSummaryPanel } from "@/components/memory/shared-summary-panel";
 import { usePoolMode, setPoolMode } from "@/lib/oasis/pool-mode";
 import { useSignedIn } from "@/lib/oasis/session";
 import { supabase } from "@/integrations/supabase/client";
@@ -240,6 +241,7 @@ function MemoryInspector() {
         </aside>
 
         <section className="space-y-3">
+          {poolMode === "shared" && signedIn && <SharedSummaryPanel />}
           <Tabs value={mode} onValueChange={(next) => setMode(next as Mode)}>
             <TabsList>
               <TabsTrigger value="browse">Browse</TabsTrigger>
