@@ -78,9 +78,11 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { charSet: "utf-8" },
+      { name: "google-site-verification", content: "7vxHFviLQ-HDW0b815eEKeuC8T7W2Cfe2FrBphV6AUY" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Oasis — Local-first memory" },
       {

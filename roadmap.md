@@ -32,3 +32,7 @@
 - [ ] Connect GitHub sync (Joe must connect it in Project settings → Git).
 - [x] Add citation and Zenodo metadata using Joe's confirmed author and affiliation.
 - [ ] Publish the repository release and Zenodo record, then add their verified URL and DOI (requires repository connection and Joe's publication approval).
+
+## Google Search Console
+- [ ] Publish verification tag and same-origin sitemap with Joe’s approval.
+- [ ] Verify Oasis, add its property, and submit the live sitemap.

@@ -8,6 +8,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { resolveConsent } from "@/lib/oasis/consent";
 export const Route = createFileRoute("/.lovable/oauth/consent")({
+  staticData: { sitemap: false },
   ssr: false,
   validateSearch: (s: Record<string, unknown>) => ({ authorization_id: typeof s["authorization_id"] === "string" ? s["authorization_id"] : "" }),
   head: () => ({ meta: [{ title: "Oasis — Connect a client" }, { name: "description", content: "Review an external client's request to connect to Oasis." }, { property: "og:title", content: "Oasis — Connect a client" }, { property: "og:description", content: "Authorize shared memory access without granting approval authority." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),

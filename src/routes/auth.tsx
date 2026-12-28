@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { oauthReturnPath } from "@/lib/oauth-return-path";
 import "@lovable.dev/cloud-auth-js/styles.css";
 export const Route = createFileRoute("/auth")({
+  staticData: { sitemap: false },
   validateSearch: (s: Record<string, unknown>) => ({ next: oauthReturnPath(s["next"]) }),
   head: () => ({ meta: [{ title: "Oasis — Sign in" }, { name: "description", content: "Sign in to your private Oasis shared memory pool." }, { property: "og:title", content: "Oasis — Sign in" }, { property: "og:description", content: "Private shared memory, governed by you." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: Auth,

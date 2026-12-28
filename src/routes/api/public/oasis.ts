@@ -4,7 +4,8 @@ import type { Database } from "@/integrations/supabase/types";
 import { operationSchema, OasisError } from "@/lib/oasis/protocol";
 import { executeShared } from "@/lib/oasis/shared-service";
 import { ZodError } from "zod";
-export const Route = createFileRoute("/api/public/oasis")({ server: { handlers: {
+export const Route = createFileRoute("/api/public/oasis")({
+  staticData: { sitemap: false }, server: { handlers: {
   POST: async ({ request }) => {
     const headers = { "Cache-Control": "no-store" };
     try {
